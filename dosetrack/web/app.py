@@ -25,7 +25,7 @@ from sqlalchemy import or_, func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import BRAND_NAME, __version__
+from .. import BRAND_ICON, BRAND_LOGO, BRAND_NAME, __version__
 from ..alerts import DEFAULT_RULES, METRICS, SEVERITIES, fmt, metric_choices, reevaluate_all
 from ..auth import ROLES, audit, create_user, has_role, new_api_key
 from ..auth import login as login_user
@@ -47,6 +47,8 @@ templates.env.filters["fmt"] = fmt
 templates.env.globals["METRICS"] = METRICS
 templates.env.globals["version"] = __version__
 templates.env.globals["brand"] = get_settings().brand_name or BRAND_NAME
+# a renamed product shows its own name as text instead of the One Physics logo
+templates.env.globals.update(brand_logo="" if get_settings().brand_name else BRAND_LOGO, brand_icon=BRAND_ICON)
 templates.env.globals["has_role"] = has_role
 templates.env.globals["now"] = datetime.now
 

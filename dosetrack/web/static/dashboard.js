@@ -20,7 +20,7 @@
 
   // ---------------------------------------------------------------- charts
   function palette() {
-    const c = window.dtColors ? dtColors() : { s1: '#257de0', s2: '#f47230', s3: '#00b894' };
+    const c = window.dtColors ? dtColors() : { s1: '#0085c5', s2: '#f47230', s3: '#00b894' };
     return [c.s1, c.s2, c.s3, '#8e6bd9', '#d94f8a', '#5d8a1e', '#b8860b', '#2a9d8f'];
   }
   const vlines = {

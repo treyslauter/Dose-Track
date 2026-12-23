@@ -162,6 +162,14 @@ dosetrack init        # adds the new alert rules, letter templates and Leapfrog 
 dosetrack recompute   # skin dose maps and SSDE for studies already stored, then re-checks alert rules
 ```
 
+## One Physics look (v0.19)
+
+The app uses the One Physics logo, its blue (#0085C5) on white, and rounded lettering close to the logo's (Sora, SIL Open
+Font License, bundled in `dosetrack/web/static/brand/`, so nothing is fetched from the internet). Buttons and links use a
+slightly darker step (#0074AC) so their text meets WCAG AA contrast. Red, orange and amber are kept for alerts. The skin
+dose map, printed letters and the utilization heat map use the same blue, light to dark. Dark mode follows the computer's
+setting. If `DOSETRACK_BRAND_NAME` is set, that name is shown as text instead of the logo.
+
 ## Scan range on the patient's topogram (v0.18)
 
 * **Topogram:** when CT images are pulled (`DOSETRACK_PACS_FETCH_WED_IMAGES=true`), a reduced picture of the

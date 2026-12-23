@@ -10,7 +10,7 @@ from markupsafe import Markup, escape
 
 W, H = 640, 260
 L, R, T, B = 64, 16, 14, 52
-COLORS = ["#1f6fb2", "#e07b39", "#3a9d5d", "#8e5ab5", "#c94f6d", "#5f7d95"]
+COLORS = ["#0085c5", "#e07b39", "#3a9d5d", "#8e5ab5", "#c94f6d", "#5f7d95"]
 
 
 def _nice_max(v: float) -> float:

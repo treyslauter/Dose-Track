@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ brand }}{% endblock %} · {{ brand }}</title>
   <link rel="stylesheet" href="/static/style.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%98%A2%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" href="{{ brand_icon }}">
   <script src="/static/chart.umd.min.js"></script>
   <script src="/static/charts.js"></script>
   <script src="/static/onetap.js" defer></script>
@@ -14,7 +14,7 @@
 <body>
 {% if user %}
 <header class="nav">
-  <a class="brand" href="/">☢ {{ brand }}</a>
+  <a class="brand" href="/"{% if brand_logo %} aria-label="{{ brand }}"{% endif %}>{% if brand_logo %}<img src="{{ brand_logo }}" alt="One Physics" width="129" height="21"><span class="product">DoseTrack</span>{% else %}{{ brand }}{% endif %}</a>
   {# v0.14.1: grouped menus so the physicist bar fits on one row #}
   {% if user.role == 'technologist' %}
     {% set navg = [("Dashboard", "/"), ("My scanners", "/tech"), ("My week", "/scorecard"), ("Prior dose check", "/tech/prior"), ("Alerts", "/alerts"), ("Studies", "/studies"), ("Protocol reference", "/protocols/standard")] %}
@@ -77,7 +77,7 @@
 {% endif %}
 <main>
 {% if health_problems and not path.startswith('/system/health') %}
-<div class="flash" style="background:#fff4e5;border-color:#f0b37e;border-left:4px solid {{ '#c62828' if health_problems|selectattr(0, 'equalto', 'fail')|list else '#ef6c00' }};color:inherit">
+<div class="flash" style="background:color-mix(in srgb, var(--warning) 12%, var(--surface));border-color:color-mix(in srgb, var(--warning) 60%, var(--border));border-left:4px solid {{ '#c62828' if health_problems|selectattr(0, 'equalto', 'fail')|list else '#ef6c00' }};color:inherit">
   <a href="/system/health"><strong>{{ health_problems|length }} health check{{ 's' if health_problems|length > 1 }} need{{ '' if health_problems|length > 1 else 's' }} attention</strong></a>: {{ health_problems|map(attribute=1)|join(', ') }}
 </div>
 {% endif %}

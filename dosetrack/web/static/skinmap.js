@@ -1,8 +1,8 @@
 // Skin dose map: the phantom surface unrolled (columns = around the body from the anterior midline,
 // rows = 1 cm along the body, head at top). Single-hue sequential scale; hover shows the cell dose.
 (function () {
-  const RAMP = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0',
-                '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+  const RAMP = ['#cfebf9', '#b7dcf2', '#9fceeb', '#87bfe4', '#6fb1dc', '#55a2d5', '#3794cd', '#0085c5',
+                '#0475ad', '#076696', '#08577f', '#084869', '#083a54'];
   function colour(f) { return RAMP[Math.min(RAMP.length - 1, Math.max(0, Math.floor(f * RAMP.length)))]; }
   function sideName(deg) {
     const t = ((deg % 360) + 360) % 360;

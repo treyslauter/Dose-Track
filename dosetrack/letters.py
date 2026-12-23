@@ -266,8 +266,8 @@ def skin_map_svg(m: SkinDoseMap | None, width: int = 520) -> Markup | None:
     cw = width / cols
     ch = max(3.0, cw * (m.dz_cm / (m.dtheta_deg * 3.14159 / 180 * ((m.phantom or {}).get("a_cm", 17) + (m.phantom or {}).get("b_cm", 11)) / 2)))
     h = (r1 - r0) * ch
-    ramp = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0",
-            "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"]
+    ramp = ["#cfebf9", "#b7dcf2", "#9fceeb", "#87bfe4", "#6fb1dc", "#55a2d5", "#3794cd", "#0085c5",
+            "#0475ad", "#076696", "#08577f", "#084869", "#083a54"]
 
     def color(v):
         return ramp[min(len(ramp) - 1, int(v / peak * len(ramp)))]

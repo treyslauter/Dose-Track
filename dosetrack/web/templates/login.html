@@ -2,7 +2,7 @@
 {% block title %}Sign in{% endblock %}
 {% block content %}
 <div class="card login">
-  <h1>☢ {{ brand }}</h1>
+  {% if brand_logo %}<img class="brand-logo" src="{{ brand_logo }}" alt="One Physics" width="270" height="44"><h1>DoseTrack</h1>{% else %}<h1>{{ brand }}</h1>{% endif %}
   <p class="muted">Radiation dose monitoring for fluoroscopy and CT.</p>
   {% if error %}<div class="err">{{ error }}</div>{% endif %}
   <form method="post" action="/login">

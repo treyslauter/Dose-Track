@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "onephysics-dosetrack"
-version = "0.18"
+version = "0.19"
 description = "Radiation dose monitoring for fluoroscopy/interventional and CT, built on DICOM Radiation Dose Structured Reports (RDSR)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,7 +36,7 @@ dosetrack = "dosetrack.cli:main"
 include = ["dosetrack*"]
 
 [tool.setuptools.package-data]
-dosetrack = ["web/templates/*.html", "web/static/*", "web/static/phantom/*"]
+dosetrack = ["web/templates/*.html", "web/static/*", "web/static/phantom/*", "web/static/brand/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
