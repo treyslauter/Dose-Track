@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Report items and code aliases{% endblock %}
+{% block content %}
+<p class="small"><a href="/system/scanners">Scanner data</a> ›</p>
+<h1>Other report items and code aliases</h1>
+<p class="muted">Every report item DoseTrack does not read into a named field, from all scanners. All of them are kept with the exams and can be charted in custom charts (“Other report items”). If a scanner sends a standard value under its own code, map it here: new reports use the mapping at once, and a re-read applies it to past exams.</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% include "_reparse_status.html" %}
+<div class="card"><h2>Code aliases ({{ aliases|length }})</h2>
+<table><thead><tr><th>Vendor item</th><th>Reads as</th><th>Note</th><th>Added</th><th></th></tr></thead><tbody>
+{% for a in aliases %}{% set k = (a.scheme or '?') ~ ':' ~ a.code %}<tr><td><code>{{ k }}</code><br><span class="small muted">{{ a.meaning }}</span></td><td>{{ target_label.get(a.target, a.target) }}</td><td class="small">{{ a.note or '' }}</td><td class="small">{{ a.by }} · {{ a.at }}</td>
+<td><form method="post" action="/system/aliases/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ k }}"><button class="secondary small">Remove</button></form></td></tr>
+{% else %}<tr><td colspan="5" class="muted">None yet. Map an item below or from a scanner's page.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Items seen</h2>
+<form method="get" class="filters"><label>Modality <select name="modality" onchange="this.form.submit()"><option value="">All</option>{% for m in ['CT', 'XA', 'DX'] %}<option {{ 'selected' if m == modality }}>{{ m }}</option>{% endfor %}</select></label></form>
+<table><thead><tr><th>Item</th><th>Modality</th><th>Example</th><th class="num">Reports</th><th>Scanners</th><th>Last seen</th><th>Map to</th></tr></thead><tbody>
+{% for c in codes %}<tr><td><span class="small">{{ c.meaning or '—' }}</span><br><code class="small">{{ c.key }}</code> <span class="small muted">{{ c.level }}</span></td>
+<td>{{ c.modality }}</td><td class="small">{{ c.example or '—' }} {{ c.unit or '' }}</td><td class="num">{{ c.n_reports }}</td>
+<td class="small">{% for d in c.device_ids[:4] %}{% if devs.get(d) %}<a href="/system/scanners/{{ d }}">{{ devs[d].label }}</a>{{ ', ' if not loop.last }}{% endif %}{% endfor %}{% if c.device_ids|length > 4 %} +{{ c.device_ids|length - 4 }}{% endif %}</td>
+<td class="small">{{ c.last_seen.strftime('%Y-%m-%d') if c.last_seen else '' }}</td>
+<td class="small">{% if amap.get(c.key) %}→ {{ target_label.get(amap[c.key].target) }}{% elif c.key.startswith('PRIV:') %}<span class="muted">chart only</span>{% else %}
+<form method="post" action="/system/aliases"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ c.key }}"><input type="hidden" name="meaning" value="{{ c.meaning or '' }}"><input type="hidden" name="reread" value="1">
+<select name="target" required aria-label="Standard field for {{ c.key }}"><option value="">Map to…</option>{% for code, label, unit, m in targets if m in ('', c.modality, 'XA' if c.modality == 'DX' else '') %}<option value="{{ code }}">{{ label }}{{ ' (' ~ unit ~ ')' if unit }}</option>{% endfor %}</select> <button class="secondary small">Save</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No extra items received yet.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

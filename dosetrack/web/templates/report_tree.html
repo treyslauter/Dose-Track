@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Report contents{% endblock %}
+{% macro node(n) %}{% set unknown = n.c and n.c not in known or n.s not in ('DCM', '') %}
+<li class="{{ 'rt-unknown' if unknown and n.t != 'CONTAINER' }}{{ ' rt-alias' if n.a }}"><span class="rt-m">{{ n.m or n.c }}</span>{% if n.v is defined %}: <strong>{% if n.v is sequence and n.v is not string %}{{ n.v[1] }}{% else %}{{ n.v }}{% endif %}</strong> {{ n.u or '' }}{% endif %} <code class="small muted">{{ n.s }} {{ n.c }}</code>{% if n.a %} <span class="badge sev-notice">alias of {{ n.a }}</span>{% elif unknown and n.t != 'CONTAINER' %} <span class="small muted">kept as extra</span>{% endif %}
+{% if n.ch %}<ul>{% for c in n.ch %}{{ node(c) }}{% endfor %}</ul>{% endif %}</li>{% endmacro %}
+{% block content %}
+<p class="small"><a href="/studies/{{ s.id }}">Back to the study</a></p>
+<h1>Report contents <span class="muted small">{{ s.device.label }} · {{ s.study_datetime.strftime('%Y-%m-%d %H:%M') }}</span></h1>
+<p class="muted">Everything the scanner sent, as received. Items DoseTrack does not read into named fields are highlighted; they are still stored and can be charted. Use this to check a new scanner's reports.</p>
+{% for t in trees %}<details class="card" {{ 'open' if loop.first }}><summary>Report {{ loop.index }} <code class="small">{{ t.sop_instance_uid }}</code></summary>
+<ul class="rtree">{% for c in t.tree.ch or [] %}{{ node(c) }}{% endfor %}</ul></details>
+{% else %}<p class="muted">No stored report tree for this study (received before v0.15). Re-read saved reports on System › Scanner data to add it.</p>{% endfor %}
+{% endblock %}

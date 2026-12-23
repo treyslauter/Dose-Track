@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ d.title }}{% endblock %}
+{% block content %}
+<div class="no-print">
+<h1>{{ d.title }} <span class="muted small">{{ d.status }}</span></h1>
+<p class="muted small">Patient <a href="/patients/{{ d.patient.id }}">{{ d.patient.name or d.patient.patient_id }}</a>{% if d.study %} · <a href="/studies/{{ d.study.id }}">study</a>{% endif %} · created {{ d.created_at }} by {{ d.created_by }}{% if d.finalized_by %} · finalised {{ d.finalized_at }} by {{ d.finalized_by }}{% endif %}{% if d.sent_at %} · sent {{ d.sent_at }}{% endif %}</p>
+<p>
+  <button type="button" onclick="window.print()">Print / save as PDF</button>
+  {% if has_role(user, 'physicist') %}
+  {% if d.status == 'final' %}<form method="post" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="sent" class="secondary">Mark as sent / given to patient</button></form>{% endif %}
+  {% endif %}
+</p>
+{% if d.status == 'draft' and has_role(user, 'physicist') %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="small muted">Case notes / physicist assessment (printed under the document)</label>
+  <textarea name="notes" rows="4">{{ d.notes or '' }}</textarea>
+  <p><button name="action" value="notes" class="secondary">Save notes</button> <button name="action" value="finalize">Finalise</button></p>
+</form>
+{% endif %}
+</div>
+<div class="doc-paper">
+  {{ html }}
+  {% if d.notes %}<h2>Notes</h2><p style="white-space:pre-wrap">{{ d.notes }}</p>{% endif %}
+  {% if d.status == 'draft' %}<p class="small" style="color:#a00">DRAFT, not yet reviewed</p>{% endif %}
+</div>
+{% endblock %}

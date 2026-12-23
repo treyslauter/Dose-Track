@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev, mod %}
+{% block title %}Alert rules{% endblock %}
+{% block content %}
+<h1>Alert rules</h1>
+<p class="small"><a href="/alerts/fatigue">Alert load, outcomes and threshold suggestions →</a></p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<p class="muted">Rules run every time a dose report arrives. Defaults follow NCRP Report 168, The Joint Commission's fluoroscopy guidance and the AAPM CT Dose Check notification/alert values. Thresholds are yours to change to local policy.</p>
+{% if has_role(user, 'physicist') %}
+<p><a class="btn" href="/rules/new">New rule</a>
+<form method="post" action="/rules-reevaluate" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" title="Apply current rules to every stored study (no duplicates)">Re-run rules on all studies</button></form></p>
+{% endif %}
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>On</th><th>Mod</th><th>Rule</th><th>Scope</th><th class="num">Threshold</th><th>Filters</th><th>Severity</th><th class="num">Alerts</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set m = METRICS.get(r.metric) %}
+  <tr style="{{ 'opacity:.5' if not r.enabled }}">
+    <td>{{ '✓' if r.enabled else '—' }}</td>
+    <td>{{ mod(r.modality) }}</td>
+    <td>{% if has_role(user, 'physicist') %}<a href="/rules/{{ r.id }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}<div class="muted small">{{ r.reference or '' }}</div></td>
+    <td>{{ r.scope }}{% if r.scope == 'cumulative' %} <span class="muted small">{{ r.window_days }} d</span>{% endif %}</td>
+    <td class="num">{{ m.label if m else r.metric }} ≥ {{ r.threshold|fmt }} {{ m.unit if m else '' }}</td>
+    <td class="small">
+      {% if r.age_min is not none %}age ≥ {{ r.age_min|fmt }} {% endif %}{% if r.age_max is not none %}age &lt; {{ r.age_max|fmt }} {% endif %}
+      {% if r.phantom %}{{ r.phantom }} phantom {% endif %}{% if r.region %}{{ r.region }} {% endif %}
+      {% if r.protocol_include %}incl /{{ r.protocol_include }}/ {% endif %}{% if r.protocol_exclude %}excl /{{ r.protocol_exclude }}/{% endif %}
+      {% if r.standard_protocol_id %}<span class="badge st-open">protocol-specific</span> {% endif %}{% if r.requires_followup %}<span class="badge sev-notice">follow-up</span>{% endif %}
+    </td>
+    <td>{{ sev(r.severity) }}</td>
+    <td class="num">{{ counts.get(r.id, 0) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

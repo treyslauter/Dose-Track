@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Skin dose follow-up{% endblock %}
+{% block content %}
+{% set st = f.study %}
+<h1>Skin dose follow-up: {{ f.patient.name or f.patient.patient_id }} <span class="badge {{ 'st-resolved' if f.status == 'complete' else 'st-open' }}">{{ f.status }}</span></h1>
+<p class="muted"><a href="/studies/{{ st.id }}">{{ st.study_datetime.strftime('%Y-%m-%d') }} · {{ st.device.label }} · acc {{ st.accession_number or '—' }}</a> · <a href="/alerts/{{ f.alert_id }}">alert</a> · started by {{ f.created_by }}</p>
+{% if msg %}<p class="badge st-acknowledged">{{ msg }}</p>{% endif %}
+<div class="grid g2">
+<div class="card"><h2>Exam (pre-filled)</h2><table>
+<tr><th>Procedure</th><td>{{ (st.standard_protocol.name if st.standard_protocol else st.study_description) or '—' }}</td></tr>
+<tr><th>Estimated peak skin dose</th><td><strong>{{ f.psd_gy|fmt }} Gy</strong>{% if f.site %}, {{ f.site }}{% endif %}</td></tr>
+<tr><th>Ka,r (reference point air kerma)</th><td>{{ f.kar_gy|fmt }} Gy</td></tr>
+<tr><th>KAP</th><td>{{ st.dap_total_gycm2|fmt }} Gy·cm²</td></tr>
+<tr><th>Fluoroscopy time</th><td>{{ st.fluoro_time_s|minutes|fmt }} min</td></tr>
+<tr><th>Operating physician</th><td>{{ st.performing_physician or '—' }}</td></tr>
+</table>
+{% if band %}<p><strong>Dose band {{ band.label }}:</strong> {{ band.clinical }}</p>{% endif %}
+<p class="small"><a href="/studies/{{ st.id }}/documents/new?alert={{ f.alert_id }}">Write the patient letter or physician note</a> (pre-filled templates)</p></div>
+
+<div class="card"><h2>Plan</h2>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<table><thead><tr><th>Due</th><th>Step</th><th>Done</th></tr></thead><tbody>
+{% for p in f.plan %}<tr><td style="white-space:nowrap{{ ';color:var(--critical);font-weight:600' if not p.done and p.due < today }}">{{ p.due }}</td><td>{{ p.what }}{% if p.done %}<div class="muted small">{{ p.done }}</div>{% endif %}</td>
+<td><select name="done_{{ loop.index0 }}" aria-label="Done {{ loop.index }}"><option value="">open</option><option value="yes" {{ 'selected' if p.done and 'not needed' not in p.done }}>done</option><option value="na" {{ 'selected' if p.done and 'not needed' in p.done }}>not needed</option></select></td></tr>{% endfor %}
+</tbody></table>
+<h3>Log a contact</h3>
+<p><select name="contact_method" aria-label="Contact method"><option value="">—</option>{% for m in methods %}<option>{{ m }}</option>{% endfor %}</select>
+<input name="contact_result" placeholder="Result, e.g. reached, no answer" size="22"> <input name="contact_note" placeholder="Note" size="28"></p>
+<p><label>Finding <select name="finding"><option value="">not yet</option>{% for k, v in findings.items() %}<option value="{{ k }}" {{ 'selected' if f.finding == k }}>{{ v }}</option>{% endfor %}</select></label>
+<label>Physician told <input name="physician_notified" value="{{ f.physician_notified or '' }}" size="22"></label></p>
+<p><textarea name="notes" rows="3" style="width:100%" placeholder="Notes">{{ f.notes or '' }}</textarea></p>
+<p><button>Save</button> {% if f.status == 'open' %}<button name="complete" value="1" class="secondary">Save and complete</button>{% else %}<button name="reopen" value="1" class="secondary">Reopen</button>{% endif %}</p>
+</form>
+<p class="small muted">Plan suggested from the dose band (SIR/NCI practice: tell the patient and physician; phone check at 2–4 weeks; more checks from 5 and 10 Gy; risk management and dose reconstruction above 15 Gy). Completing needs every step done or marked not needed, and a finding.</p></div>
+</div>
+<div class="card"><h2>Contacts</h2>
+{% if f.contacts %}<table><thead><tr><th>When</th><th>By</th><th>How</th><th>Result</th><th>Note</th></tr></thead><tbody>
+{% for c in f.contacts|reverse %}<tr><td>{{ c.at }}</td><td>{{ c.by }}</td><td>{{ c.method }}</td><td>{{ c.result }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">No contacts logged yet.</p>{% endif %}</div>
+{% endblock %}

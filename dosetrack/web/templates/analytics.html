@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block content %}
+<h1>Protocol analytics</h1>
+<p class="muted">Median and 75th percentile by protocol. "Standard protocol" rolls every scanner's spelling of the same exam into one group (for example <em>ABD/PEL W/O</em>, <em>Abdomen^AbdPel_WO</em> and <em>CT ABDOMEN PELVIS WITHOUT CONTRAST</em>) and then breaks it down by scanner. The 75th percentile is how diagnostic reference levels (DRLs) are set, so compare it with the reference column.</p>
+{% if to_review %}<div class="flash">{{ to_review }} protocol name{{ 's' if to_review != 1 }} still need a standard protocol. <a href="/protocols">Review them</a> so their studies count in the right group.</div>{% endif %}
+<form class="filters" method="get">
+  <label>Modality<select name="modality">{% for m, l in [('CT','CT'),('XA','Fluoro / IR'),('DX','Radiography')] %}<option value="{{ m }}" {{ 'selected' if modality == m }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>Group by<select name="group"><option value="standard" {{ 'selected' if group == 'standard' }}>Standard protocol</option><option value="raw" {{ 'selected' if group == 'raw' }}>Scanner's own study name</option></select></label>
+  <label>Scanner<select name="device"><option value="">All</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if f.device == d.id|string }}>{{ d.label }}</option>{% endfor %}</select></label>
+  <label>From<input type="date" name="date_from" value="{{ f.date_from }}"></label>
+  <label>To<input type="date" name="date_to" value="{{ f.date_to }}"></label>
+  <label><span>&nbsp;</span><span><input type="checkbox" name="adults" value="1" {{ 'checked' if f.adults }}> Adults only (18+)</span></label>
+  <button type="submit">Update</button>
+</form>
+{% set top = rows[:12] %}
+{% if top %}
+<div class="card"><h2>{{ 'Median DLP (mGy·cm)' if modality == 'CT' else 'Median Ka,r (Gy)' }}, {{ top|length }} most frequent {{ 'standard protocols' if group == 'standard' else 'study names' }}</h2><div class="chart-box" style="height:{{ 60 + top|length * 30 }}px"><canvas id="ana"></canvas></div></div>
+{% endif %}
+<div class="card"><div class="table-wrap"><table>
+{% if modality == 'CT' %}
+  <thead><tr><th>{{ 'Standard protocol / scanner' if group == 'standard' else 'Scanner' }}</th>{% if group == 'raw' %}<th>Study description</th>{% endif %}<th class="num">n</th><th class="num">CTDIvol median (mGy)</th><th class="num">CTDIvol 75th</th>{% if group == 'standard' %}<th class="num">Reference CTDIvol</th>{% endif %}<th class="num">DLP median (mGy·cm)</th><th class="num">DLP 75th</th><th class="num">E est. median (mSv)</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% if group == 'standard' %}
+    <tr style="background:var(--surface-2)"><td><strong>{{ r.protocol }}</strong></td><td class="num"><strong>{{ r.n }}</strong></td><td class="num">{{ r.ctdi_median|fmt }}</td>
+      <td class="num {{ 'over' if r.drl_ctdivol and r.ctdi_p75 and r.ctdi_p75 > r.drl_ctdivol }}">{{ r.ctdi_p75|fmt }}</td>
+      <td class="num" title="{{ r.drl_source or '' }}">{{ r.drl_ctdivol|fmt if r.drl_ctdivol else '—' }}{% if r.drl_ctdivol and r.ctdi_p75 and r.ctdi_p75 > r.drl_ctdivol %} <span class="badge sev-warning">above</span>{% endif %}</td>
+      <td class="num">{{ r.dlp_median|fmt }}</td><td class="num">{{ r.dlp_p75|fmt }}</td><td class="num">{{ r.e_median|fmt(2) }}</td></tr>
+    {% for d in r.devices %}
+    <tr><td style="padding-left:28px">{{ d.device }}<div class="muted small">{{ d.names|join(' · ') }}</div></td><td class="num">{{ d.n }}</td><td class="num">{{ d.ctdi_median|fmt }}</td>
+      <td class="num {{ 'over' if r.drl_ctdivol and d.ctdi_p75 and d.ctdi_p75 > r.drl_ctdivol }}">{{ d.ctdi_p75|fmt }}</td><td></td>
+      <td class="num">{{ d.dlp_median|fmt }}</td><td class="num">{{ d.dlp_p75|fmt }}</td><td class="num">{{ d.e_median|fmt(2) }}</td></tr>
+    {% endfor %}
+    {% else %}
+    <tr><td>{{ r.device }}</td><td>{{ r.description }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.ctdi_median|fmt }}</td><td class="num">{{ r.ctdi_p75|fmt }}</td><td class="num">{{ r.dlp_median|fmt }}</td><td class="num">{{ r.dlp_p75|fmt }}</td><td class="num">{{ r.e_median|fmt(2) }}</td></tr>
+    {% endif %}
+  {% else %}<tr><td colspan="9" class="muted">No data.</td></tr>{% endfor %}
+  </tbody>
+{% else %}
+  <thead><tr><th>{{ 'Standard protocol / room' if group == 'standard' else 'Room' }}</th>{% if group == 'raw' %}<th>Study description</th>{% endif %}<th class="num">n</th><th class="num">Ka,r median (Gy)</th><th class="num">Ka,r 75th</th><th class="num">KAP median (Gy·cm²)</th><th class="num">KAP 75th</th>{% if group == 'standard' %}<th class="num">Reference KAP</th>{% endif %}<th class="num">Fluoro median (min)</th><th class="num">Fluoro 75th</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% if group == 'standard' %}
+    <tr style="background:var(--surface-2)"><td><strong>{{ r.protocol }}</strong></td><td class="num"><strong>{{ r.n }}</strong></td><td class="num">{{ r.kar_median|fmt }}</td><td class="num">{{ r.kar_p75|fmt }}</td><td class="num">{{ r.kap_median|fmt }}</td>
+      <td class="num {{ 'over' if r.drl_kap and r.kap_p75 and r.kap_p75 > r.drl_kap }}">{{ r.kap_p75|fmt }}</td><td class="num" title="{{ r.drl_source or '' }}">{{ r.drl_kap|fmt if r.drl_kap else '—' }}</td>
+      <td class="num">{{ r.ft_median|fmt(2) }}</td><td class="num">{{ r.ft_p75|fmt(2) }}</td></tr>
+    {% for d in r.devices %}
+    <tr><td style="padding-left:28px">{{ d.device }}<div class="muted small">{{ d.names|join(' · ') }}</div></td><td class="num">{{ d.n }}</td><td class="num">{{ d.kar_median|fmt }}</td><td class="num">{{ d.kar_p75|fmt }}</td><td class="num">{{ d.kap_median|fmt }}</td><td class="num">{{ d.kap_p75|fmt }}</td><td></td><td class="num">{{ d.ft_median|fmt(2) }}</td><td class="num">{{ d.ft_p75|fmt(2) }}</td></tr>
+    {% endfor %}
+    {% else %}
+    <tr><td>{{ r.device }}</td><td>{{ r.description }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.kar_median|fmt }}</td><td class="num">{{ r.kar_p75|fmt }}</td><td class="num">{{ r.kap_median|fmt }}</td><td class="num">{{ r.kap_p75|fmt }}</td><td class="num">{{ r.ft_median|fmt(2) }}</td><td class="num">{{ r.ft_p75|fmt(2) }}</td></tr>
+    {% endif %}
+  {% else %}<tr><td colspan="10" class="muted">No data.</td></tr>{% endfor %}
+  </tbody>
+{% endif %}
+</table></div>
+{% if group == 'standard' and modality == 'CT' %}<p class="muted small">Reference values are the ACR CT Accreditation adult CTDIvol reference levels where shown (head 75 mGy, abdomen 25 mGy). Tick "Adults only" when comparing. Edit or add reference levels on the <a href="/protocols/standard">standard protocol list</a>.</p>{% endif %}
+</div>
+{% if top %}
+<script>
+(function () {
+  const rows = {{ top|tojson }};
+  const ct = {{ (modality == 'CT')|tojson }};
+  const std = {{ (group == 'standard')|tojson }};
+  const c = dtColors();
+  const color = ct ? c.s1 : c.s2;
+  const label = r => std ? r.protocol : (r.description + ' · ' + r.device);
+  dtChart('ana', { type: 'bar', data: { labels: rows.map(label), datasets: [
+    Object.assign({ label: ct ? 'Median DLP (mGy·cm)' : 'Median Ka,r (Gy)', data: rows.map(r => ct ? r.dlp_median : r.kar_median) }, dtBar(color), { borderRadius: { topRight: 4, bottomRight: 4 }, borderSkipped: 'left' }) ] },
+    options: { indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
+      onClick: (e, els) => { if (!els.length) return; const r = rows[els[0].index], f = {{ f|tojson }};
+        const q = { modality: {{ modality|tojson }}, date_from: f.date_from, date_to: f.date_to, device: f.device };
+        if (std) { if (r.protocol_id == null) return; q.protocol = r.protocol_id; } else q.q = r.description;
+        Object.keys(q).forEach(k => { if (!q[k] && q[k] !== 0) delete q[k]; });
+        location.href = '/studies?' + new URLSearchParams(q); },
+      plugins: { legend: { display: false },
+      tooltip: { callbacks: { afterLabel: (i) => { const r = rows[i.dataIndex]; const p = ct ? r.dlp_p75 : r.kar_p75; return '75th percentile: ' + (p == null ? '–' : p.toPrecision(3)) + ' · n=' + r.n + (std && r.devices ? ' · ' + r.devices.length + ' scanner(s)' : ''); }, footer: () => 'Click to list these studies' } } },
+      scales: { y: { grid: { display: false }, title: { display: true, text: std ? 'Standard protocol' : 'Protocol as named by the scanner · scanner' } }, x: { beginAtZero: true, grid: { color: c.grid }, title: { display: true, text: ct ? 'Median DLP (mGy·cm)' : 'Median Ka,r (Gy)' } } } } });
+})();
+</script>
+{% endif %}
+{% endblock %}

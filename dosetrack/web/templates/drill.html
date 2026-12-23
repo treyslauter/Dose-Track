@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_macros.html" import study_table %}
+{% block title %}Studies behind the chart{% endblock %}
+{% block content %}
+<p class="small"><a href="{{ back }}">← Back to the dashboard</a></p>
+<h1>Studies behind this point <span class="muted small">{{ total }} matching</span></h1>
+<p class="muted">{% if title %}<strong>{{ title }}</strong>{% endif %}{% if what %} · {{ what }}{% endif %}</p>
+{% if total > limit %}<p class="small muted">Showing the newest {{ limit }}. Narrow the chart filters to see the rest.</p>{% endif %}
+<div class="card">{% if rows %}{{ study_table(rows) }}{% else %}<p class="muted">No studies match. The data may have changed since the chart was drawn.</p>{% endif %}</div>
+{% endblock %}

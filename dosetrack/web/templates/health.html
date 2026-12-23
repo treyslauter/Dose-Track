@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Health{% endblock %}
+{% block content %}
+<h1>Health <a class="btn secondary" href="/system" style="font-size:14px;vertical-align:middle">System</a></h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<p class="muted">Checked now. The same checks run every {{ s.health_check_minutes }} min in the background{% if s.smtp_host %} and e-mail the internal relay when one gets worse{% endif %}. Nothing on this page is sent outside the hospital network.</p>
+
+<div class="card"><h2>Checks</h2><div class="table-wrap"><table>
+  <thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead>
+  <tbody>{% for c in checks %}<tr>
+    <td style="white-space:nowrap">{{ c.label }}</td>
+    <td><span class="badge {{ {'ok':'st-resolved','off':'','warn':'sev-warning','fail':'sev-critical'}[c.status] }}">{{ {'ok':'OK','off':'off','warn':'Warning','fail':'Failed'}[c.status] }}</span></td>
+    <td class="small">{{ c.detail }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+<div class="grid g2">
+<div class="card"><h2>Air-gapped mode</h2>
+  <dl class="kv"><dt>Status</dt><dd>{% if eg.airgap and eg.installed %}<strong>On</strong>: only loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local addresses can be reached{% elif eg.airgap %}On, guard not active in this process{% else %}<strong>Off</strong> (DOSETRACK_AIRGAP=false){% endif %}</dd>
+  <dt>Also allowed</dt><dd>{{ eg.allow or 'nothing else' }}</dd>
+  <dt>Blocked since start-up</dt><dd>{{ eg.blocked_total }}</dd></dl>
+  {% if eg.recent %}<div class="table-wrap"><table><thead><tr><th>When</th><th>Destination</th><th>From</th></tr></thead><tbody>
+  {% for b in eg.recent[:10] %}<tr><td>{{ b.at }}</td><td><code>{{ b.dest }}</code></td><td class="small">{{ b.caller }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  <p class="small muted">DoseTrack makes no internet calls of its own: no telemetry, no update checks, no web fonts or CDNs. This guard refuses any outbound connection to a public address from the whole program, libraries included, before a packet leaves the server. Keep the firewall rule too: inbound only from PACS and the hospital network, no outbound rule.</p>
+</div>
+
+<div class="card"><h2>Self-test</h2>
+  <form method="post" action="/system/selftest" style="margin-bottom:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Run self-test</button> <span class="small muted">about 1 s; synthetic CT and fluoroscopy reports in a throw-away database</span></form>
+  {% for r in runs[:1] %}
+  <p><span class="badge {{ 'st-resolved' if r.passed else 'sev-critical' }}">{{ 'Passed' if r.passed else 'Failed' }}</span> version {{ r.version }}, {{ r.started_at.strftime('%Y-%m-%d %H:%M') }} ({{ r.trigger }})</p>
+  <div class="table-wrap"><table><tbody>{% for x in r.results %}<tr><td>{{ '✓' if x.ok else '✗' }}</td><td>{{ x.name }}</td><td class="small">{{ x.detail }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted">Not run yet.</p>{% endfor %}
+  {% if runs|length > 1 %}<p class="small muted">Earlier: {% for r in runs[1:] %}{{ r.version }} {{ 'passed' if r.passed else 'FAILED' }} {{ r.started_at.strftime('%Y-%m-%d') }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</div>
+</div>
+
+<div class="grid g2">
+<div class="card"><h2>Diagnostic bundle</h2>
+  <p class="small">A zip to send to a physicist or the developer when something is wrong. Patient names, IDs, accession numbers, UIDs, staff names and secrets are replaced or removed, and every date is moved back by the same random number of weeks. <code>MANIFEST.json</code> lists every file with its SHA-256 so your IT or privacy officer can review it before it is sent. DoseTrack never sends it itself.</p>
+  <form method="post" action="/system/diagnostics">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="small"><input type="checkbox" name="rdsr_errors" value="1" checked> Include de-identified copies of dose reports that failed to read (DICOM PS3.15 Basic Profile)</label><br>
+    <label class="small"><input type="checkbox" name="include_network" value="1"> Include network settings (host names, directory names)</label><br>
+    <label class="small">Also include de-identified dose reports for study ids <input name="studies" placeholder="e.g. 812, 907" style="width:140px"></label><br>
+    <button style="margin-top:8px">Download diagnostic bundle</button>
+  </form>
+  <p class="small muted">To find what a token in a bundle refers to (on this server only): <code>dosetrack diag-lookup PT-3f9a1c0b</code></p>
+</div>
+
+<div class="card"><h2>Monthly summary</h2>
+  <p class="small">Aggregate numbers only, for an outside physicist's oversight: exams per scanner, CT and fluoroscopy dose by standard protocol against DRLs, alerts and response times, drift signals, the CMS1074 estimate, CT centering and health. No patient-level rows; counts below {{ s.summary_min_cell }} show as &lt;{{ s.summary_min_cell }}.</p>
+  <form method="post" action="/system/summary" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Month<input type="month" name="month" value="{{ last_month }}"></label>
+    <label class="small"><input type="checkbox" name="pseudonymize" value="1"> Call scanners Scanner A, B…</label>
+    <button>Download summary</button>
+  </form>
+</div>
+</div>
+
+<div class="grid g2">
+<div class="card"><h2>Backups</h2>
+  <p class="small">Folder <code>{{ s.backup_path }}</code>. Schedule <code>dosetrack backup</code> nightly; an update makes its own backup first.</p>
+  {% if has_role(user, 'admin') %}<form method="post" action="/system/backup" style="margin-bottom:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Back up now</button></form>{% endif %}
+  <div class="table-wrap"><table><tbody>{% for n, size, t in backups %}<tr><td><code>{{ n }}</code></td><td class="num">{{ '%.1f'|format(size / 1e6) }} MB</td><td>{{ t.strftime('%Y-%m-%d %H:%M') }}</td></tr>{% else %}<tr><td class="muted">No backups yet.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+
+<div class="card"><h2>Offline updates</h2>
+  <dl class="kv"><dt>Installed</dt><dd>DoseTrack {{ version }}</dd>
+  <dt>Trusted signing keys</dt><dd>{% if key_err %}cannot read: {{ key_err }}{% elif keys %}{% for k in keys %}<code>{{ k }}</code> {% endfor %}{% else %}none (DOSETRACK_UPDATE_TRUSTED_KEYS){% endif %}</dd></dl>
+  <p class="small">Updates arrive as a signed <code>.dtupdate</code> file, never over the internet. IT copies it to the server and runs <code>dosetrack update verify FILE</code>, then <code>dosetrack update install FILE</code>. Install checks the Ed25519 signature against the keys above and every file's SHA-256, backs up the database, installs with <code>pip --no-index</code> from the package only, upgrades the database and runs the self-test.</p>
+</div>
+</div>
+
+<div class="card"><h2>Exports and self-tests (latest 20)</h2><div class="table-wrap"><table>
+  <thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th></tr></thead>
+  <tbody>{% for l in exports %}<tr><td style="white-space:nowrap">{{ l.at }}</td><td>{{ l.username }}</td><td>{{ l.action }}</td><td class="small">{{ l.target or '' }} {{ l.detail or '' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

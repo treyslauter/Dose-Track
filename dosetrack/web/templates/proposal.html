@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title if p else 'Propose a protocol change' }}{% endblock %}
+{% block content %}
+{% set editable = has_role(user, 'physicist') and (p is none or p.status in ('draft', 'rejected')) %}
+<p class="small"><a href="/protocol-changes">All protocol changes</a></p>
+<h1>{{ p.title if p else 'Propose a CT protocol change' }}{% if p %} <span class="badge st-open">{{ labels.get(p.status) }}</span>{% endif %}</h1>
+{% if msg %}<p class="badge st-acknowledged">{{ msg }}</p>{% endif %}
+{% if p %}<p class="muted">Proposed by {{ p.proposed_by }} on {{ p.proposed_at.strftime('%Y-%m-%d') }}{% if p.device %} · {{ p.device.label }}{% endif %}{% if p.standard_protocol %} · {{ p.standard_protocol.name }}{% endif %}</p>{% endif %}
+
+<div class="grid g2">
+<div class="card"><h2>1. The change</h2>
+{% if editable %}
+<form method="get" action="/protocol-changes/new" id="pick" {{ 'hidden' if p }}><p class="small muted">Pick the scanner and exam first: the baseline comes from their recent exams.</p></form>
+<form method="post" action="/protocol-changes/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="pid" value="{{ p.id if p else '' }}">
+<p><label>Title <input name="title" value="{{ p.title if p else '' }}" size="40" placeholder="e.g. Routine abdomen 120 → 100 kVp"></label></p>
+<p><label>Scanner <select name="device_id" id="dev"><option value="">All CT scanners</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if d.id == dev }}>{{ d.label }}</option>{% endfor %}</select></label>
+<label>Exam <select name="standard_protocol_id" id="sp" required><option value="">—</option>{% for s_ in stds %}<option value="{{ s_.id }}" {{ 'selected' if s_.id == sp }}>{{ s_.name }}</option>{% endfor %}</select></label></p>
+<p><label>What changes on the scanner<br><textarea name="change_text" rows="2" style="width:100%">{{ p.change_text if p and p.change_text else '' }}</textarea></label></p>
+<p><label>Why<br><textarea name="rationale" rows="2" style="width:100%">{{ p.rationale if p and p.rationale else '' }}</textarea></label></p>
+{% if base %}{% set sc = (p.scenario if p and p.scenario else {}) %}
+<h3>Simulator inputs</h3>
+<p class="small muted">Baseline: {{ base.source }}: CTDIvol {{ base.ctdivol_mgy }} mGy at {{ base.kvp|int }} kVp, {{ base.length_cm }} cm, patient {{ base.diameter_cm }} cm{% if base.noise_hu %}, noise {{ base.noise_hu }} HU{% endif %}. {{ base.notes|join(' ') }}</p>
+<p><label>kVp <select name="kvp">{% for k in sim.KVPS %}<option {{ 'selected' if k == (sc.kvp or base.kvp)|int }}>{{ k }}</option>{% endfor %}</select></label>
+<label>Tube current-time (% of now) <input name="mas_pct" type="number" min="10" max="400" value="{{ (sc.mas_pct or 100)|int }}" style="width:70px"></label>
+<label>Modulation <select name="tcm">{% for k in sim.TCM %}<option {{ 'selected' if k == (sc.tcm or 'average') }}>{{ k }}</option>{% endfor %}</select></label>
+<label>Scan length (cm) <input name="length_cm" type="number" step="0.5" value="{{ sc.length_cm or base.length_cm }}" style="width:70px"></label>
+<input type="hidden" name="diameter_cm" value="{{ base.diameter_cm }}"><input type="hidden" name="age" value="{{ base.age }}"></p>
+<p><label>Compare window (days each side) <input name="window_days" type="number" value="{{ p.window_days if p else 28 }}" style="width:60px"></label>
+<label>Minimum exams after <input name="min_after" type="number" value="{{ p.min_after if p else 10 }}" style="width:60px"></label></p>
+<p><button>Save and predict</button> <button name="submit" value="1" class="secondary">Save and send for approval</button></p>
+{% else %}<p><button>Use these and load the baseline</button></p>{% endif %}
+</form>
+{% else %}
+<p><strong>Change:</strong> {{ p.change_text or '—' }}</p><p><strong>Why:</strong> {{ p.rationale or '—' }}</p>
+{% endif %}
+</div>
+
+<div class="card"><h2>2. Predicted effect</h2>
+{% if p and p.predicted %}{% set b = p.predicted.before %}{% set a = p.predicted.after %}{% set c = p.predicted.change_pct %}
+<table><thead><tr><th>Quantity</th><th class="num">Now</th><th class="num">After</th><th class="num">Change</th></tr></thead><tbody>
+{% for k, lab, u in [('ctdivol_mgy', 'CTDIvol', 'mGy'), ('dlp_mgycm', 'DLP', 'mGy·cm'), ('ssde_mgy', 'SSDE', 'mGy'), ('e_dlp_msv', 'Effective dose (DLP × k)', 'mSv'), ('noise_hu', 'Image noise', 'HU')] %}
+<tr><td>{{ lab }} ({{ u }})</td><td class="num">{{ b[k]|fmt if b[k] is not none else '—' }}</td><td class="num">{{ a[k]|fmt if a[k] is not none else '—' }}</td><td class="num">{{ ('%+d %%'|format(c[k])) if c.get(k) is not none else '—' }}</td></tr>{% endfor %}
+</tbody></table>
+<p class="small muted">From the CT dose simulator (approximate model for planning: kVp^2.6 at fixed mAs, modulation and noise models described on the simulator page). Check with a phantom before go-live when image quality matters.</p>
+{% else %}<p class="muted">Save the proposal to see the prediction.</p>{% endif %}
+</div>
+</div>
+
+{% if p %}
+<div class="grid g2">
+<div class="card"><h2>3. Approval</h2>
+{% for x in p.approvals %}<p>{{ 'Approved' if x.decision == 'approve' else 'Rejected' }} by <strong>{{ x.by }}</strong> ({{ x.role }}) on {{ x.at }}{% if x.self %} <span class="badge sev-warning">self-approval</span>{% endif %}{% if x.radiologist %} · radiologist: {{ x.radiologist }}{% endif %}{% if x.comment %}<br><span class="small">{{ x.comment }}</span>{% endif %}</p>{% endfor %}
+{% if p.status == 'draft' and has_role(user, 'physicist') %}<form method="post" action="/protocol-changes/{{ p.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="submit">Send for approval</button></form>{% endif %}
+{% if p.status == 'submitted' and has_role(user, 'physicist') %}
+<form method="post" action="/protocol-changes/{{ p.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><input name="comment" placeholder="Comment (needed to reject)" size="40"> <input name="radiologist" placeholder="Radiologist who agreed (optional)" size="26"></p>
+<p><button name="action" value="approve">Approve</button> <button name="action" value="reject" class="secondary">Reject</button></p>
+{% if p.proposed_by == user.username %}<p class="small muted">You proposed this. Approving it yourself is recorded as a self-approval (fine for a one-physicist site).</p>{% endif %}</form>{% endif %}
+{% if p.status == 'approved' and has_role(user, 'physicist') %}
+<h3>4. Go live</h3>
+<form method="post" action="/protocol-changes/{{ p.id }}/action"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Date the change went live on the scanner <input type="date" name="on" value="{{ today }}" max="{{ today }}"></label> <button name="action" value="implement">Mark live</button></p>
+<p class="small muted">This adds it to the protocol change log (a marker on the drift and trend charts) and starts the before/after comparison.</p></form>{% endif %}
+{% if p.status in ('draft', 'submitted', 'approved') and has_role(user, 'physicist') %}<form method="post" action="/protocol-changes/{{ p.id }}/action" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="withdraw" class="secondary">Withdraw</button></form>{% endif %}
+</div>
+<div class="card"><h2>History</h2><ul class="small">{% for l in p.log|reverse %}<li>{{ l.at }} · {{ l.by }} · {{ l.what }}</li>{% endfor %}</ul></div>
+</div>
+
+{% if p.comparison %}{% set cmp = p.comparison %}
+<div class="card"><h2>5. Before and after{% if p.implemented_on %} (live {{ p.implemented_on }}){% endif %}</h2>
+<p class="muted">{{ cmp.n_before }} adult exams in the {{ cmp.window_days }} days before, {{ cmp.n_after }} after (to {{ cmp.after_until }}).
+{% if p.status == 'verified' %}<strong>Verified.</strong>{% elif not cmp.complete %}Collecting exams until the window ends.{% elif not cmp.enough %}Waiting for at least {{ p.min_after }} exams after.{% endif %}
+{% if has_role(user, 'physicist') %}<form method="post" action="/protocol-changes/{{ p.id }}/action" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="compare" class="secondary">Refresh</button></form>{% endif %}</p>
+<table><thead><tr><th>Measure</th><th class="num">Median before</th><th class="num">Median after</th><th class="num">Change</th><th class="num">Predicted</th><th class="num">p (Mann-Whitney)</th><th>Verdict</th></tr></thead><tbody>
+{% for r in cmp.rows %}<tr><td><a href="#" class="pick" data-key="{{ r.key }}">{{ r.label }} ({{ r.unit }})</a></td><td class="num">{{ r.median_before|fmt if r.median_before is not none else '—' }} <span class="muted small">n={{ r.n_before }}</span></td>
+<td class="num">{{ r.median_after|fmt if r.median_after is not none else '—' }} <span class="muted small">n={{ r.n_after }}</span></td>
+<td class="num">{{ ('%+.1f %%'|format(r.change_pct)) if r.change_pct is not none else '—' }}</td><td class="num">{{ ('%+d %%'|format(r.predicted_pct)) if r.predicted_pct is not none else '—' }}</td>
+<td class="num">{{ r.p if r.p is not none else '—' }}</td><td>{{ r.verdict or '—' }}</td></tr>{% endfor %}</tbody></table>
+<div class="chart-box"><canvas id="ba"></canvas></div>
+<p class="small muted">Each dot is an exam; click it to open the exam. Pick a measure in the table to change the chart. "CTDIvol at reference size" removes the effect of patient size.</p>
+</div>
+<script>
+(function () {
+  const rows = {{ cmp.rows|tojson }}, c = dtColors();
+  let chart;
+  function draw(key) {
+    const r = rows.find(x => x.key === key) || rows[0];
+    const pts = r.points.map(p => ({ x: p[0], y: p[1], id: p[2] }));
+    if (chart) chart.destroy();
+    chart = dtChart('ba', { type: 'scatter', data: { datasets: [
+        { label: 'Before', data: pts.filter(p => p.x < 0), backgroundColor: c.text2, pointRadius: 3.5 },
+        { label: 'After', data: pts.filter(p => p.x >= 0), backgroundColor: c.s1, pointRadius: 3.5 } ] },
+      options: { interaction: { mode: 'nearest', intersect: true },
+        onClick: (e, els) => { if (!els.length) return; const p = chart.data.datasets[els[0].datasetIndex].data[els[0].index]; location.href = '/studies/' + p.id; },
+        plugins: { tooltip: { callbacks: { footer: () => 'Click to open the exam' } } },
+        scales: { x: { type: 'linear', title: { display: true, text: 'Days from go-live (days)' } }, y: { beginAtZero: true, title: { display: true, text: r.label + ' (' + r.unit + ')' } } } } });
+  }
+  document.querySelectorAll('a.pick').forEach(a => a.addEventListener('click', e => { e.preventDefault(); draw(a.dataset.key); }));
+  draw('ctdivol_norm');
+})();
+</script>
+{% endif %}
+{% endif %}
+<script>
+(function () {
+  const dev = document.getElementById('dev'), sp = document.getElementById('sp');
+  if (!dev || !sp || {{ (p is not none)|tojson }}) return;
+  const reload = () => { if (sp.value) location.href = '/protocol-changes/new?' + new URLSearchParams({ device: dev.value, protocol: sp.value }); };
+  dev.addEventListener('change', reload); sp.addEventListener('change', reload);
+})();
+</script>
+{% endblock %}

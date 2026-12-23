@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Help{% endblock %}
+{% block content %}
+<h1>How DoseTrack works</h1>
+<div class="grid g2">
+<div class="card">
+  <h2>Getting data in</h2>
+  <ol>
+    <li><strong>Automatic (recommended):</strong> add a DICOM destination on each fluoroscopy/angiography unit and CT scanner, or an auto-route rule on PACS, sending Radiation Dose SR objects to AE <code>{{ s.scp_ae_title }}</code>, port <code>{{ s.scp_port }}</code>.</li>
+    <li><strong>Manual:</strong> drag files onto the Upload page, or <code>dosetrack import /path/to/folder</code> on the server for back-loading history.</li>
+    <li><strong>API:</strong> <code>POST /api/v1/rdsr</code> with multipart files (see <a href="/api/docs">API docs</a>).</li>
+  </ol>
+  <p>Duplicate reports are ignored. When a unit sends several reports for one study (partial and final), events are merged by their Irradiation Event UID.</p>
+  <h2>Quantities</h2>
+  <ul>
+    <li><strong>Ka,r</strong> – air kerma at the interventional reference point (Gy), the best routine predictor of skin injury risk. Biplane studies sum both planes.</li>
+    <li><strong>KAP</strong> (DAP) – kerma-area product (Gy·cm²), relates to stochastic risk.</li>
+    <li><strong>CTDIvol</strong> (mGy) per series, against the 16 cm (head) or 32 cm (body) phantom. <strong>DLP</strong> (mGy·cm) per exam.</li>
+    <li><strong>Estimated peak skin dose (PSD)</strong> comes from the skin dose map: each event's beam is projected onto a phantom using the gantry angles, distances, table position and field size in the RDSR. The study page shows the map and how complete the geometry was. It is an estimate for triage and follow-up, not a measured dose.</li>
+    <li><strong>SSDE</strong> (mGy) corrects CTDIvol for patient size (water-equivalent diameter from the scanner, or measured on a CT slice). Marked <em>calc</em> when DoseTrack calculated it.</li>
+    <li><strong>Organ doses</strong> (CT) come from reference-phantom Monte Carlo coefficients scaled by each series' SSDE, with ICRP 103 effective dose. Shown with an uncertainty range. Physicists can correct the patient's size on the study page.</li>
+    <li><strong>Effective dose</strong> is an <em>estimate</em> (DLP × AAPM Report 96 k-factor by region and age). Use it for trending, not for an individual's risk.</li>
+  </ul>
+</div>
+<div class="card">
+  <h2>Default alert rules</h2>
+  <table><thead><tr><th>Rule</th><th>Basis</th></tr></thead><tbody>
+  {% for r in defaults %}<tr><td>{{ r.name }}</td><td class="small muted">{{ r.reference }}</td></tr>{% endfor %}
+  </tbody></table>
+  <h2>Letters, reports and benchmarks</h2>
+  <p>From any study or alert choose <em>Create report or letter</em>: physicist dose report, patient skin-dose letter or physician note. Drafts can carry case notes, then be finalised, printed and marked as sent. Templates are editable under Letters › Templates; have clinical staff approve the wording first.</p>
+  <p><strong>Benchmarks</strong> shows the Leapfrog pediatric CT dose figures (DLP percentiles by age group for routine head and abdomen/pelvis), a facility/scanner comparison against reference levels, and a de-identified ACR DIR-style export.</p>
+  <h2>CT quality</h2>
+  <p><strong>Global noise</strong> is measured on a few sample slices of each CT exam pulled from PACS: the standard deviation of HU in small windows of soft tissue, taking the most common value, normalised to a 3 mm slice, best series. Each standard protocol can have a <strong>noise reference level</strong>; exams more than 20 % noisier or smoother are flagged on the study page and counted under CT quality › Image noise.</p>
+  <p><strong>CMS1074</strong> (excessive dose or inadequate image quality, adult CT) counts an exam as out of range when its size-adjusted DLP or its global noise reaches the threshold for its CT category. DoseTrack's figure is an internal estimate: official reporting needs the measure's translation software and categories from ICD-10/CPT codes.</p>
+  <p><strong>Fewer false CT alerts:</strong> the adult torso CTDIvol rule scales its threshold with patient size (a 40 cm patient gets about 72 mGy instead of 50, a 22 cm patient about 37), and bolus-tracking or contrast-monitoring scans are marked <em>monitoring</em> and kept out of summed CTDIvol, peak SSDE, organ dose and per-series checks. Their DLP still counts.</p>
+  <h2>Fleet, utilization and the simulator</h2>
+  <p><strong>Fleet</strong> compares every scanner for the same exam (using CTDIvol rescaled to a reference-size patient so patient mix doesn't look like a protocol difference), draws weekly control charts per scanner and protocol, and flags drift: a single week beyond 3σ, 2 of 3 weeks beyond 2σ, or 8 weeks on one side. The <strong>protocol library</strong> lists each scanner's protocols as actually run, with retire candidates and duplicates; log every protocol change in the change log so it shows on the charts.</p>
+  <p><strong>Utilization</strong> shows when exams happen, room load and staffing by shift from the dose-report timestamps. The <strong>dose simulator</strong> (CT quality › Dose simulator, or <em>Simulate changes</em> on a CT study) predicts dose, organ dose, noise and the CMS1074 result for changes in kVp, mAs, modulation, scan length and patient size. It is a planning estimate: confirm changes with a phantom.</p>
+  <p class="small muted">Ka,r overestimates peak skin dose in most procedures because it ignores beam movement, table attenuation and backscatter. A physicist should calculate peak skin dose for any SRDL case before deciding on sentinel-event reporting.</p>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Sites overview{% endblock %}
+{% block content %}
+{% set t = ov.total %}
+<h1>Sites overview: {% if t.open_critical %}{{ t.open_critical }} critical alert{{ 's' if t.open_critical != 1 }} open{% elif t.followups_overdue %}{{ t.followups_overdue }} skin follow-up{{ 's' if t.followups_overdue != 1 }} overdue{% else %}no critical alerts open{% endif %}</h1>
+<p class="muted">Every hospital on this server, last {{ 'day' if days == 1 else days ~ ' days' }} ({{ ov['from'].strftime('%Y-%m-%d %H:%M') }} to {{ ov['to'].strftime('%Y-%m-%d %H:%M') }}). Sites come from each scanner's Institution Name, and alerts are counted by exam date. Sites needing the most attention are listed first. Click a site to open its review queue.</p>
+<form class="filters" method="get"><label>Period<select name="days" class="autosubmit">{% for d in [1, 7, 30, 90] %}<option value="{{ d }}" {{ 'selected' if d == days }}>Last {{ 'day' if d == 1 else d ~ ' days' }}</option>{% endfor %}</select></label><button>Show</button></form>
+
+<div class="grid g4">
+  <div class="card tile"><div class="label">Exams</div><div class="value">{{ t.exams }}</div><div class="sub">{{ t.exams_ct }} CT · {{ t.exams_fl }} fluoroscopy/IR</div></div>
+  <div class="card tile"><div class="label">New alerts per 100 exams</div><div class="value">{{ t.per100 if t.per100 is not none else '—' }}</div><div class="sub">{{ t.alerts }} alerts{% if t.per100_prev is not none %} · {{ t.per100_prev }} the period before{% endif %}</div></div>
+  <div class="card tile"><div class="label">Open alerts</div><div class="value">{{ t.open_critical + t.open_warning }}</div><div class="sub"><span class="sev-text-critical">{{ t.open_critical }} critical</span> · {{ t.open_warning }} warning{% if t.oldest_open_days %} · oldest {{ t.oldest_open_days }} d{% endif %}</div></div>
+  <div class="card tile"><div class="label">Skin follow-ups</div><div class="value">{{ t.followups_overdue }}</div><div class="sub">overdue · {{ t.followups_due }} due within 7 days · Ka,r ≥ 5 Gy: {{ t.kar_5gy }}</div></div>
+</div>
+
+<div class="card"><h2>By site</h2><div class="table-wrap"><table>
+<thead><tr><th>Site</th><th class="num">Scanners</th><th class="num">Exams (CT / FL)</th><th class="num">New alerts</th><th class="num" title="New alerts per 100 exams; the period before in brackets">Per 100 (before)</th><th class="num">Open critical</th><th class="num">Open warning</th><th class="num" title="Days since the exam of the oldest open alert">Oldest open (d)</th><th class="num">Ka,r ≥ 5 Gy</th><th class="num">Follow-ups late / due</th><th class="num">Drift signals</th><th class="num">Surveys overdue</th></tr></thead>
+<tbody>{% for r in ov.rows %}{% set q = r.site|urlencode %}<tr>
+  <td><a href="/consult/go?site={{ q }}&next=/review"><strong>{{ r.site }}</strong></a></td>
+  <td class="num">{{ r.scanners }}</td>
+  <td class="num"><a href="/consult/go?site={{ q }}&next=/studies">{{ r.exams }}</a> <span class="muted small">({{ r.exams_ct }} / {{ r.exams_fl }})</span></td>
+  <td class="num"><a href="/consult/go?site={{ q }}&next={{ ('/alerts?status=&date_from=' ~ ov['from'].strftime('%Y-%m-%d'))|urlencode }}">{{ r.alerts }}</a>{% if r.critical_new %} <span class="badge sev-critical">{{ r.critical_new }}</span>{% endif %}</td>
+  <td class="num">{{ r.per100 if r.per100 is not none else '—' }} <span class="muted small">({{ r.per100_prev if r.per100_prev is not none else '—' }})</span></td>
+  <td class="num">{% if r.open_critical %}<a class="sev-text-critical" style="font-weight:650" href="/consult/go?site={{ q }}&next={{ '/alerts?severity=critical'|urlencode }}">{{ r.open_critical }}</a>{% else %}0{% endif %}</td>
+  <td class="num">{% if r.open_warning %}<a href="/consult/go?site={{ q }}&next={{ '/alerts?severity=warning'|urlencode }}">{{ r.open_warning }}</a>{% else %}0{% endif %}</td>
+  <td class="num">{{ r.oldest_open_days if r.oldest_open_days is not none else '—' }}</td>
+  <td class="num">{{ r.kar_5gy }}</td>
+  <td class="num">{% if r.followups_overdue or r.followups_due %}<a href="/consult/go?site={{ q }}&next=/followups">{{ r.followups_overdue }} / {{ r.followups_due }}</a>{% else %}0 / 0{% endif %}</td>
+  <td class="num">{% if r.drift_open %}<a href="/consult/go?site={{ q }}&next={{ '/fleet/drift'|urlencode }}">{{ r.drift_open }}</a>{% else %}0{% endif %}</td>
+  <td class="num">{% if r.surveys_overdue %}<a href="/consult/go?site={{ q }}&next=/surveys">{{ r.surveys_overdue }}</a>{% else %}0{% endif %}</td>
+</tr>{% else %}<tr><td colspan="12" class="muted">No scanners yet.</td></tr>{% endfor %}
+{% if ov.rows|length > 1 %}<tr style="font-weight:650"><td><a href="/consult/go?site=&next=/review">All sites</a></td><td class="num">{{ t.scanners }}</td><td class="num">{{ t.exams }}</td><td class="num">{{ t.alerts }}</td><td class="num">{{ t.per100 if t.per100 is not none else '—' }}</td><td class="num">{{ t.open_critical }}</td><td class="num">{{ t.open_warning }}</td><td class="num">{{ t.oldest_open_days if t.oldest_open_days is not none else '—' }}</td><td class="num">{{ t.kar_5gy }}</td><td class="num">{{ t.followups_overdue }} / {{ t.followups_due }}</td><td class="num">{{ t.drift_open }}</td><td class="num">{{ t.surveys_overdue }}</td></tr>{% endif %}
+</tbody></table></div>
+<p class="small muted">Oldest open: days since the exam of the oldest open alert. Per 100: new alerts per 100 exams, the period before in brackets. Follow-ups: skin follow-ups late, and due within 7 days.</p></div>
+
+<div class="card"><h2>New alerts per 100 exams, by site and week</h2>
+  <div class="chart-box"><canvas id="trend"></canvas></div>
+  <p class="small muted">Click a point to list that site's alerts for that week.</p></div>
+
+<div class="card"><h2>How this works</h2>
+<p class="small">You are using this page through the hospital's own remote access (VPN or virtual desktop). This server is not reachable from the internet and sends nothing to One Physics servers.{% if user.role == 'consultant' %} As a consultant, every page you open is recorded in the hospital's audit log{% if user.access_expires %}, and your access ends on {{ user.access_expires.strftime('%Y-%m-%d') }}{% endif %}.{% endif %}</p>
+<p class="small">De-identified digest by e-mail: {% if not allowed %}<strong>switched off by IT</strong>{% elif digest.enabled %}<strong>on</strong>, {{ digest.frequency }}{% if digest.frequency == 'weekly' %} on {{ ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][digest.weekday] }}{% endif %} at {{ '%02d'|format(digest.hour) }}:00 to {{ digest.recipients }}{% else %}<strong>off</strong> (the hospital's administrator can turn it on){% endif %}. <a href="/system/consult">Settings, every digest sent, and consultant activity</a>.</p></div>
+
+<script>
+(function () {
+  const d = {{ trend|tojson }}, c = dtColors();
+  const pal = [c.s1, c.s2, c.s3, '#8e44ad', '#c0392b', '#7f8c8d', '#d4a017', '#16a085'];
+  const end = iso => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + 6); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'); };
+  dtChart('trend', { type: 'line', data: { labels: d.weeks, datasets: d.series.map((s, i) => ({
+      label: s.site, data: s.per100, borderColor: pal[i % pal.length], backgroundColor: pal[i % pal.length], borderWidth: 2, pointRadius: 3, pointHoverRadius: 6, spanGaps: true })) },
+    options: { onClick: (e, els) => { if (!els.length) return; const s = d.series[els[0].datasetIndex], wk = d.weeks[els[0].index];
+        location.href = '/consult/go?' + new URLSearchParams({ site: s.site === 'Site not set' ? '' : s.site, next: '/alerts?' + new URLSearchParams({ status: '', date_from: wk, date_to: end(wk) }) }); },
+      plugins: { tooltip: { callbacks: { afterLabel: it => { const s = d.series[it.datasetIndex], i = it.dataIndex; return `${s.alerts[i]} alerts · ${s.exams[i]} exams`; }, footer: () => 'Click to list the alerts' } } },
+      scales: { x: { title: { display: true, text: 'Week starting (date)' } }, y: { beginAtZero: true, title: { display: true, text: 'New alerts per 100 exams (count)' } } } } });
+  document.querySelectorAll('select.autosubmit').forEach(s => s.addEventListener('change', () => s.form.submit()));
+})();
+</script>
+{% endblock %}

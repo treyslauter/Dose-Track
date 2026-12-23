@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Sites roll-up{% endblock %}
+{% block content %}
+<h1>Sites</h1>
+<p class="muted">Two kinds of site. <strong>Hospitals on this server</strong> ({{ local|join(', ') if local else 'one, or Institution Name not set on the Devices page' }}): use the site menu at the top right to show one or all.
+<strong>Other DoseTrack servers you consult for</strong> stay separate and offline: import each one's de-identified monthly summary (aggregate numbers only; counts under 11 shown as "&lt;11") to compare them here. Nothing is sent anywhere.</p>
+{% if msg %}<p class="badge st-acknowledged">{{ msg }}</p>{% endif %}
+
+<div class="card"><h2>Import a monthly summary</h2>
+<form method="post" action="/sites/import" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Site name <input name="site_label" required size="22" placeholder="e.g. Hospital B" list="known"></label>
+<datalist id="known">{% for s_ in r.sites %}<option value="{{ s_ }}">{% endfor %}</datalist>
+<label>File <input type="file" name="file" accept=".zip" required></label> <button>Import</button></p>
+<p class="small muted">At the other site: System → Health → "Monthly summary" (or <code>dosetrack summary-export --month YYYY-MM</code>). The checksum in the file is verified, and files with any patient-level field are refused. Importing the same site and month again replaces it.</p></form></div>
+
+{% if r.sites %}
+<div class="card"><h2>Alerts per 100 exams, by site and month</h2>
+<div class="chart-box"><canvas id="sitechart"></canvas></div>
+<p class="small muted">Click a point to jump to that site's month in the table.</p></div>
+
+<div class="card"><h2>Month by month</h2><div class="table-wrap"><table>
+<thead><tr><th>Site</th><th>Month</th><th class="num">Exams</th><th class="num">Alerts</th><th class="num">Alerts per 100 exams</th><th class="num">CT exams over reference (p75)</th><th class="num">Worst p75 ÷ reference</th><th class="num">Fluoro Ka,r ≥ 5 Gy</th><th class="num">CMS1074 rate (%)</th><th class="num">Drift signals</th><th></th></tr></thead><tbody>
+{% for row in r.rows|sort(attribute='month', reverse=true)|sort(attribute='site_label') %}{% set g = r.grid[(row.site_label, row.month)] %}
+<tr id="m-{{ row.site_label|replace(' ', '_') }}-{{ row.month }}"><td>{{ row.site_label }}</td><td>{{ row.month }}</td><td class="num">{{ g.exams if g.exams is not none else '—' }}</td><td class="num">{{ g.alerts if g.alerts is not none else '—' }}</td>
+<td class="num">{{ g.alerts_per_100 if g.alerts_per_100 is not none else '—' }}</td><td class="num">{{ g.ct_protocols_over_drl }} of {{ g.ct_protocols_compared }}</td>
+<td class="num" {% if g.worst_p75_over_drl and g.worst_p75_over_drl > 1 %}style="color:var(--critical);font-weight:600"{% endif %}>{{ g.worst_p75_over_drl if g.worst_p75_over_drl is not none else '—' }}</td>
+<td class="num">{% if g.srdl_suppressed and not g.srdl %}&lt;11{% else %}{{ g.srdl }}{{ ' + some <11' if g.srdl_suppressed }}{% endif %}</td><td class="num">{{ g.cms_rate if g.cms_rate is not none else '—' }}</td><td class="num">{{ g.drift }}</td>
+<td><form method="post" action="/sites/{{ row.id }}/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary small" title="Remove this imported month">Remove</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+<p class="small muted">Sums with suppressed small counts are lower bounds. Alerts per 100 exams is shown only when the site had at least 11 exams.</p></div>
+
+<div class="card"><h2>CT exams across sites (latest month of each site)</h2><div class="table-wrap"><table>
+<thead><tr><th>Exam</th>{% for s_ in r.sites %}<th class="num">{{ s_ }}: CTDIvol p75 (mGy)</th>{% endfor %}</tr></thead><tbody>
+{% for name, per in r.protocols %}<tr><td>{{ name }}</td>{% for s_ in r.sites %}{% set x = per.get(s_) %}<td class="num">{% if x %}<span {% if x.ratio and x.ratio > 1 %}style="color:var(--critical);font-weight:600"{% endif %}>{{ x.p75 }}</span>{% if x.ratio %} <span class="muted small">({{ x.ratio }} × ref)</span>{% endif %}{% else %}—{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div></div>
+<script>
+(function () {
+  const months = {{ r.months|tojson }}, sites = {{ r.sites|tojson }}, c = dtColors(), cols = [c.s1, c.s2, c.s3, '#8e5ab5', '#c94f6d', '#5f7d95'];
+  const grid = {{ r.grid|dictsort|map('list')|list|tojson }};
+  const val = (s, m) => { const g = grid.find(x => x[0][0] === s && x[0][1] === m); return g ? g[1].alerts_per_100 : null; };
+  const chart = dtChart('sitechart', { type: 'line', data: { labels: months, datasets: sites.map((s, i) => ({ label: s, data: months.map(m => val(s, m)), borderColor: cols[i % 6], backgroundColor: cols[i % 6], borderWidth: 2, pointRadius: 4, spanGaps: true })) },
+    options: { interaction: { mode: 'nearest', intersect: true },
+      onClick: (e, els) => { if (!els.length) return; const s = sites[els[0].datasetIndex], m = months[els[0].index]; location.hash = 'm-' + s.replace(/ /g, '_') + '-' + m; },
+      plugins: { tooltip: { callbacks: { footer: () => 'Click to open this month in the table' } } },
+      scales: { x: { title: { display: true, text: 'Month (YYYY-MM)' } }, y: { beginAtZero: true, title: { display: true, text: 'Alerts (per 100 exams)' } } } } });
+})();
+</script>
+{% else %}<div class="card muted">No other sites imported yet.</div>{% endif %}
+{% endblock %}

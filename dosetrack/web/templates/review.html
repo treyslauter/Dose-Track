@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Review queue{% endblock %}
+{% block content %}
+<h1>Review queue: {{ rows|length }} item{{ 's' if rows|length != 1 }}{% if site %} at {{ site }}{% endif %}</h1>
+<p class="muted">Everything waiting for a physicist, highest priority first: alerts, skin follow-ups, drift, protocol changes, reports to sign and physics surveys.
+<span class="keys">Keys: <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>Enter</kbd> open · <kbd>a</kbd> appropriate · <kbd>x</kbd> action needed · <kbd>f</kbd> false alarm · <kbd>s</kbd> skin follow-up · <kbd>?</kbd> help</span></p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<p class="small">
+  <a href="/review" class="{{ 'active' if not kind }}">All</a>
+  {% for k, lab in [('alert', 'Alerts'), ('followup', 'Skin follow-ups'), ('drift', 'Drift'), ('proposal', 'Protocol changes'), ('report', 'Reports'), ('survey', 'Surveys'), ('screen', 'Dose screens'), ('mapping', 'Mapping')] if counts.get(k) %}
+   · <a href="/review?kind={{ k }}"{% if kind == k %} style="font-weight:700"{% endif %}>{{ lab }} ({{ counts[k] }})</a>{% endfor %}
+   · <a href="/followups">All follow-ups</a> · <a href="/alerts/fatigue">Alert load</a></p>
+
+<div class="card"><div class="table-wrap"><table class="queue" id="queue">
+<thead><tr><th>Priority</th><th>Item</th><th>Why</th><th>Age</th><th>Quick actions</th></tr></thead><tbody>
+{% for r in rows %}
+<tr data-key="{{ r.key }}" data-link="{{ r.link }}" data-kind="{{ r.kind }}" data-id="{{ r.id }}" data-followup="{{ 1 if r.followup }}" tabindex="-1">
+  <td><span class="prio p{{ r.tier }}" title="Priority score {{ r.prio }} of 100">P{{ r.tier }}</span> <span class="muted small">{{ r.prio }}</span></td>
+  <td>{% if r.kind == 'alert' %}{{ sev(r.severity) }} {% endif %}<a href="{{ r.link }}"><strong>{{ r.title }}</strong></a><div class="muted small">{{ r.subtitle }}</div></td>
+  <td class="why">{{ r.why }}</td>
+  <td class="small">{{ r.age }}</td>
+  <td class="small" style="white-space:nowrap">
+  {% if r.kind == 'alert' %}
+    <form method="post" action="/review/alert/{{ r.id }}" class="qa" style="display:inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next_key" value="{{ rows[loop.index].key if loop.index < rows|length else '' }}">
+      <button class="secondary" name="outcome" value="appropriate" title="Appropriate, no action (a)">No action</button>
+      <button class="secondary" name="outcome" value="action" title="Action needed (x)">Action</button>
+      <button class="secondary" name="outcome" value="false_alarm" title="False alarm (f)">False alarm</button>
+    </form>
+    {% if r.followup %}<form method="post" action="/alerts/{{ r.id }}/followup" class="fu" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Open the skin follow-up template (s)">Skin follow-up</button></form>{% endif %}
+  {% else %}<a href="{{ r.link }}">Open</a>{% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="5" class="muted">Nothing waiting. Inbox zero.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div id="help" class="card small" hidden><h2>Keyboard shortcuts</h2>
+<p><kbd class="k">j</kbd> / <kbd class="k">↓</kbd> next · <kbd class="k">k</kbd> / <kbd class="k">↑</kbd> previous · <kbd class="k">Enter</kbd> open the item · <kbd class="k">a</kbd> close the alert as appropriate, no action · <kbd class="k">x</kbd> close as action needed · <kbd class="k">f</kbd> close as false alarm · <kbd class="k">s</kbd> start or open the skin follow-up · <kbd class="k">?</kbd> show or hide this help.</p>
+<p class="muted">Closing an alert from here closes its related alerts too, except a more severe one, which moves up the queue. Priority = kind and severity, plus age, so old items rise.</p></div>
+<script>
+(function () {
+  document.body.dataset.keys = 'review';
+  const rows = Array.from(document.querySelectorAll('#queue tbody tr[data-key]'));
+  if (!rows.length) return;
+  let i = Math.max(0, rows.findIndex(r => r.dataset.key === {{ sel|tojson }}));
+  const show = () => { rows.forEach((r, k) => r.classList.toggle('sel', k === i)); rows[i].scrollIntoView({ block: 'nearest' }); };
+  rows.forEach((r, k) => r.addEventListener('click', e => { if (e.target.closest('a,button')) return; i = k; show(); }));
+  show();
+  document.addEventListener('keydown', e => {
+    const t = e.target;
+    if (e.ctrlKey || e.metaKey || e.altKey || (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName))) return;
+    const r = rows[i];
+    const click = sel => { const b = r.querySelector(sel); if (b) { e.preventDefault(); b.click(); } };
+    if (e.key === 'j' || e.key === 'ArrowDown') { i = Math.min(i + 1, rows.length - 1); show(); e.preventDefault(); }
+    else if (e.key === 'k' || e.key === 'ArrowUp') { i = Math.max(i - 1, 0); show(); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); location.href = r.dataset.link; }
+    else if (e.key === 'a') click('button[value=appropriate]');
+    else if (e.key === 'x') click('button[value=action]');
+    else if (e.key === 'f') click('button[value=false_alarm]');
+    else if (e.key === 's') click('form.fu button');
+    else if (e.key === '?') { const h = document.getElementById('help'); h.hidden = !h.hidden; }
+  });
+})();
+</script>
+{% endblock %}

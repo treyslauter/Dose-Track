@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Weekly scorecard{% endblock %}
+{% block content %}
+{% if team %}
+<h1>Technologist scorecards</h1>
+<p class="muted">Each technologist sees their own week next to the department's, with what went well and one thing to try. Use a card for a coaching conversation. There is no ranking or combined score, on purpose: the list is alphabetical.</p>
+<div class="card"><h2>Technologists in the last 8 weeks</h2>
+<p class="small muted">Names as the scanners write them in the dose reports (Operator).</p>
+<ul class="cols">{% for op, n in ops %}<li><a href="/scorecard?operator={{ op|urlencode }}">{{ op }}</a> <span class="muted small">{{ n }} exams</span></li>{% else %}<li class="muted">No operator names in recent dose reports.</li>{% endfor %}</ul></div>
+<div class="card small"><h2>How the measures are worked out</h2><ul>
+{% for key, label, unit, higher, tip in metrics %}<li><strong>{{ label }}</strong> ({{ unit }}, {{ 'higher' if higher else 'lower' }} is better)</li>{% endfor %}
+</ul><p class="muted">Percentages need at least 5 exams in the week. "Possible repeats" is an estimate from series names: multiphase and CTA protocols are skipped.</p></div>
+{% else %}
+{% set wk = card.week %}
+<h1>{{ 'Your week' if self_view else who }}: {{ wk.strftime('%d %b') }} – {{ card.week_end.strftime('%d %b %Y') }}</h1>
+<p class="muted">{{ card.me.exams }} exams ({{ card.me.ct }} CT, {{ card.me.xa }} fluoroscopy). This card is for coaching. {% if self_view %}Only you and the physicists can see it.{% else %}<a href="/scorecard">All technologists</a>{% endif %}</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<form class="filters" method="get">{% if operator %}<input type="hidden" name="operator" value="{{ operator }}">{% endif %}
+  <label>Week starting <input type="date" name="week" value="{{ wk.isoformat() }}"></label><button class="secondary">Show</button></form>
+
+{% if not card.matched and self_view %}
+<div class="card" style="border-left:4px solid var(--warning)"><h2>We couldn't find you in the dose reports</h2>
+<p>The scanners write the technologist's name in each dose report, but not always the way it's spelled in your account. Pick the names you appear under:</p>
+<form method="post" action="/scorecard/names"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for op, n in ops %}<label style="margin-right:14px"><input type="checkbox" name="name" value="{{ op }}" {{ 'checked' if op in my_names }}> {{ op }} <span class="muted small">({{ n }})</span></label>{% endfor %}
+<p><button>Save</button></p></form></div>
+{% endif %}
+
+<div class="grid g2">
+<div class="card"><h2 class="good">What went well</h2>
+{% if card.went_well %}<ul>{% for t in card.went_well %}<li>{{ t }}</li>{% endfor %}</ul>{% else %}<p class="muted">Not enough exams this week to compare yet.</p>{% endif %}</div>
+<div class="card"><h2 class="watch">One thing to try</h2>
+{% if card.to_try %}<p><strong>{{ card.to_try.label }}</strong>: you {{ card.to_try.you }} {{ card.to_try.unit }}, department {{ card.to_try.dept }} {{ card.to_try.unit }}.</p><p>{{ card.to_try.tip }}</p>
+{% else %}<p>Nothing stands out this week. Keep it up.</p>{% endif %}</div>
+</div>
+
+<div class="scard">
+{% for key, label, unit, higher, tip in metrics %}{% set a = card.me[key] %}{% set b = card.dept[key] %}
+<div class="m"><div class="small muted">{{ label }}</div>
+  <div class="v">{{ a if a is not none else '—' }}<span class="small"> {{ unit if a is not none }}</span></div>
+  <div class="d">Department {{ b if b is not none else '—' }} {{ unit if b is not none }} · {{ card.me.n[key] }} of your exams
+  {% if a is not none and b is not none %}<br><span class="{{ 'good' if (a >= b if higher else a <= b) else 'watch' }}">{{ 'at or better than' if (a >= b if higher else a <= b) else 'room to improve against' }} the department</span>{% endif %}</div></div>
+{% endfor %}
+</div>
+
+<div class="card" style="margin-top:16px"><h2>8-week trend</h2>
+<form class="filters"><label>Measure <select id="metric" aria-label="Measure">{% for key, label, unit, higher, tip in metrics %}<option value="{{ key }}" data-unit="{{ unit }}" data-label="{{ label }}">{{ label }}</option>{% endfor %}</select></label></form>
+<div class="chart-box"><canvas id="trend"></canvas></div>
+<p class="small muted">Click a week to open its card and the exams behind it.</p></div>
+
+<div class="card"><h2>Exams this week</h2><div class="table-wrap"><table>
+<thead><tr><th>Exam</th><th>Protocol</th><th>Centring</th><th>Possible repeat</th><th>Alerts</th></tr></thead><tbody>
+{% for s in exams %}<tr><td><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%a %H:%M') }}</a> {{ mod(s.modality) }} <span class="muted small">{{ s.accession_number or '' }}</span></td>
+<td>{{ s.standard_protocol.name if s.standard_protocol else '' }}{% if not s.standard_protocol %}<span class="muted small">{{ s.study_description or '' }} (not mapped)</span>{% endif %}</td>
+<td>{% if s.centering and s.centering.get('vertical_cm') is not none %}{{ centering_text(s) or 'centred' }}{% else %}<span class="muted">—</span>{% endif %}</td>
+<td>{{ 'yes' if has_repeat(s) else '' }}</td>
+<td>{% for a in s.alerts if a.group_id is none %}<a href="/alerts/{{ a.id }}">{{ a.title }}</a>{% if a.reason_code %} <span class="muted small">(reason given)</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No exams found for this week.</td></tr>{% endfor %}</tbody></table></div></div>
+
+<script>
+(function () {
+  const tr = {{ card.trend|tojson }}, c = dtColors(), sel = document.getElementById('metric');
+  const op = {{ (operator or '')|tojson }};
+  let chart;
+  function draw() {
+    const k = sel.value, o = sel.selectedOptions[0], unit = o.dataset.unit, label = o.dataset.label;
+    if (chart) chart.destroy();
+    chart = dtChart('trend', { type: 'line', data: { labels: tr.map(t => t.week), datasets: [
+        { label: {{ ('You' if self_view else who)|tojson }}, data: tr.map(t => t.me[k]), borderColor: c.s1, backgroundColor: c.s1, borderWidth: 2, pointRadius: 4, spanGaps: true },
+        { label: 'Department', data: tr.map(t => t.dept[k]), borderColor: c.text2, backgroundColor: c.text2, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 3, spanGaps: true } ] },
+      options: { onClick: (e, els) => { if (!els.length) return; const p = new URLSearchParams({ week: tr[els[0].index].week }); if (op) p.set('operator', op); location.href = '/scorecard?' + p; },
+        plugins: { tooltip: { callbacks: { footer: () => 'Click to open this week' } } },
+        scales: { x: { title: { display: true, text: 'Week starting (date)' } }, y: { beginAtZero: true, title: { display: true, text: label + ' (' + unit + ')' } } } } });
+  }
+  sel.addEventListener('change', draw); draw();
+})();
+</script>
+{% endif %}
+{% endblock %}

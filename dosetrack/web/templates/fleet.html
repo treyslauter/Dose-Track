@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Fleet: scanner comparison{% endblock %}
+{% block content %}
+<h1>Fleet</h1>
+<p class="small"><a href="/protocol-changes">Protocol changes</a> · <a href="/surveys">Physics surveys</a></p>
+{% include "_fleet_tabs.html" %}
+{% if open_signals %}<div class="flash">{{ open_signals }} open drift signal{{ 's' if open_signals != 1 }}. <a href="/fleet/drift">Review</a></div>{% endif %}
+<div class="card">
+  <h2>Same exam, every scanner</h2>
+  <form class="filters" method="get">
+    <select name="metric" aria-label="Metric">{% for k, m in metrics.items() %}<option value="{{ k }}" {{ 'selected' if metric == k }}>{{ m.label }}</option>{% endfor %}</select>
+    <select name="days" aria-label="Period">{% for d, l in [(90, 'Last 90 days'), (180, 'Last 6 months'), (365, 'Last 12 months')] %}<option value="{{ d }}" {{ 'selected' if days == d }}>{{ l }}</option>{% endfor %}</select>
+    <select name="adults"><option value="1" {{ 'selected' if adults == '1' }}>Adults (18+)</option><option value="0" {{ 'selected' if adults != '1' }}>All ages</option></select>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  <p class="small muted">Median per scanner for each standard protocol, and its ratio to the fleet median (the median of the scanner medians). Cells with at least 5 exams are flagged when more than 20 % above (<span class="leap-bad">high</span>) or 17 % below (<span class="iq-low">low</span>) the fleet. <strong>CTDIvol at reference size</strong> rescales each exam to a 30 cm body (17 cm head) patient with the SSDE factors, so differences in patient size between sites don't look like protocol differences. Protocols with the widest spread between scanners are listed first. Click a cell for its drift chart.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Standard protocol</th><th class="num">Exams</th><th class="num">Fleet median</th><th class="num">Spread (max ÷ min)</th>{% for d in grid.devices %}<th class="num">{{ d.label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in grid.rows %}
+      <tr><td><a href="/protocols/standard/{{ r.sp.id }}">{{ r.sp.name }}</a></td><td class="num">{{ r.n }}</td>
+        <td class="num">{{ r.fleet_median|fmt }} <span class="muted small">{{ grid.metric.unit }}</span></td>
+        <td class="num {{ 'leap-bad' if r.spread and r.spread > 1.5 }}">{{ '%.2f'|format(r.spread) if r.spread else '—' }}</td>
+        {% for c in r.cells %}
+          <td class="num">{% if c.n %}<a href="/fleet/chart?device={{ c.device_id }}&sp={{ r.sp.id }}&metric={{ metric }}" class="{{ 'leap-bad' if c.flag == 'high' else ('iq-low' if c.flag == 'low' else '') }}" title="{{ c.n_vals }} of {{ c.n }} exams have this value">{{ c.median|fmt if c.median is not none else '—' }}</a>
+            <div class="small muted">{% if c.ratio %}×{{ '%.2f'|format(c.ratio) }}{% endif %} · n={{ c.n }}{% if c.flag %} · {{ c.flag }}{% endif %}</div>{% else %}<span class="muted">·</span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+    {% else %}<tr><td colspan="{{ 4 + grid.devices|length }}" class="muted">No CT exams grouped under standard protocols in this period.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

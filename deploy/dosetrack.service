@@ -1,0 +1,26 @@
+# /etc/systemd/system/dosetrack.service — web app + DICOM receiver + PACS reconciliation
+[Unit]
+Description=DoseTrack radiation dose monitoring
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=dosetrack
+Group=dosetrack
+WorkingDirectory=/opt/dosetrack
+EnvironmentFile=/etc/dosetrack/dosetrack.env
+ExecStartPre=/opt/dosetrack/venv/bin/dosetrack init
+ExecStart=/opt/dosetrack/venv/bin/dosetrack serve --host 127.0.0.1 --port 8000 --with-scp
+Restart=always
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/dosetrack
+# Port 104 needs this if you use it instead of 11112
+# AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

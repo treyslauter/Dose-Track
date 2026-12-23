@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<h1>Physics reports</h1>
+<p class="muted">The monthly radiation safety committee report is drafted on day 2 of each month, and the annual report on 15 January, automatically. Review, add comments and sign. Signed reports are frozen with a checksum. Patient names and IDs never appear: events are listed by accession number.</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<div class="card"><h2>Reports</h2><table><thead><tr><th>Report</th><th>Status</th><th>Generated</th><th>Signed</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="/reports/{{ r.id }}">{{ title(r) }}</a></td>
+<td><span class="badge {{ 'st-resolved' if r.status == 'signed' else ('st-acknowledged' if r.status == 'superseded' else 'st-open') }}">{{ {'draft': 'ready to sign', 'signed': 'signed', 'superseded': 'superseded'}[r.status] }}</span></td>
+<td class="small">{{ r.generated_at.strftime('%Y-%m-%d %H:%M') }} by {{ r.generated_by }}</td><td class="small">{% if r.signed_by %}{{ r.signed_by }}, {{ r.signed_at.strftime('%Y-%m-%d') }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No reports yet. The first monthly draft appears on day 2 of next month, or make one now.</td></tr>{% endfor %}</tbody></table></div>
+<div class="grid g2">
+<div class="card"><h2>Make a report now</h2>
+<form method="post" action="/reports/generate"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Kind <select name="kind" id="kind"><option value="monthly">Monthly (radiation safety committee)</option><option value="annual">Annual</option></select></label>
+<label>Period <input name="period" id="period" value="{{ prev_month }}" size="8" placeholder="YYYY-MM or YYYY"></label>
+{% if site_list %}<label>Site <select name="site"><option value="">All sites</option>{% for s_ in site_list %}<option {{ 'selected' if s_ == site }}>{{ s_ }}</option>{% endfor %}</select></label>{% endif %}</p>
+<p><button>Build draft</button></p></form>
+<p class="small muted">Other hospitals you consult for: <a href="/sites">roll-up of their de-identified monthly summaries</a>.</p></div>
+<div class="card"><h2>Accreditation references</h2>
+<details><summary class="small">Edit the reference text used in the documentation checklist</summary>
+<form method="post" action="/reports/refs"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% for k, v in refs.items() %}<p><label class="small">{{ k }}<br><input name="{{ k }}" value="{{ v }}" style="width:100%"></label></p>{% endfor %}
+<p><button class="secondary">Save references</button></p></form></details>
+<p class="small muted">Standard and element-of-performance numbers change between editions, so the references are short descriptions you can edit to match your accreditor's current manual.</p></div>
+</div>
+<script>
+document.getElementById('kind').addEventListener('change', e => { document.getElementById('period').value = e.target.value === 'annual' ? {{ prev_year|tojson }} : {{ prev_month|tojson }}; });
+</script>
+{% endblock %}

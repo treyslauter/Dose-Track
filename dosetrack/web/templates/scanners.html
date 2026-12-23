@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Scanner data{% endblock %}
+{% block content %}
+<h1>Scanner data <a class="btn secondary" href="/system/codes" style="font-size:14px;vertical-align:middle">Other report items and code aliases</a></h1>
+<p class="muted">What each unit actually sends, from its last {{ 40 }} studies. A scanner with a different-looking dose report needs no software update: values DoseTrack cannot find show as missing here, every other item the report carries is kept, and a physicist can map a vendor item to the right field with a code alias. Then re-read the saved reports so past exams are filled in too.</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% include "_reparse_status.html" %}
+<div class="card"><table><thead><tr><th>Unit</th><th>Manufacturer / model</th><th class="num">Studies</th><th>Dose from</th><th>Needed values</th><th>Data problems</th><th>Other items</th><th></th></tr></thead><tbody>
+{% for r in reps %}<tr>
+<td>{{ mod(r.device.category) }} <a href="/system/scanners/{{ r.device.id }}">{{ r.device.label }}</a>{% if r.new %} <span class="badge sev-notice">new</span>{% endif %}</td>
+<td class="small">{{ r.device.manufacturer or '—' }} {{ r.device.model or '' }}</td>
+<td class="num">{{ r.total }}</td>
+<td class="small">{% for k, v in r.sources.items() %}{% if k == 'rdsr' %}<span class="badge st-resolved">report</span>{% elif k == 'images' %}<span class="badge sev-warning" title="No dose report: CTDIvol from image headers, DLP estimated">image headers</span>{% else %}<span class="badge sev-warning" title="No dose report: values read from the dose screen picture">dose screen</span>{% endif %}{% if r.sources|length > 1 %} {{ v }}{% endif %} {% endfor %}{% if r.unconfirmed %}<br><a href="/screens?status=read">{{ r.unconfirmed }} unconfirmed</a>{% endif %}</td>
+<td>{% if r.missing_required %}<span class="badge sev-critical">missing</span> <span class="small">{{ r.missing_required|map(attribute='label')|join(', ') }}</span>
+{% elif r.partial_required %}<span class="badge sev-warning">partly</span> <span class="small">{{ r.partial_required|map(attribute='label')|join(', ') }}</span>
+{% else %}<span class="badge st-resolved">all sent</span>{% endif %}</td>
+<td class="small">{% if r.issues %}{% for k, v in r.issues.items() %}{{ v }} {{ {'unit': 'unknown unit', 'out_of_range': 'implausible', 'negative': 'negative', 'inconsistent': 'inconsistent'}.get(k, k) }}{{ ', ' if not loop.last }}{% endfor %}{% else %}none{% endif %}</td>
+<td class="small">{{ r.extras|length }}{% set v = r.extras|selectattr('vendor')|list %}{% if v %} ({{ v|length }} vendor){% endif %}</td>
+<td><a href="/system/scanners/{{ r.device.id }}">Details</a></td></tr>
+{% else %}<tr><td colspan="8" class="muted">No studies received yet.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="card" id="screen-only"><h2>Units that send only a dose screen</h2>
+<p class="small muted">These units send a picture of the dose summary instead of a dose report. Draw a box around each value once per screen layout; later screens with the same layout are read automatically with the local OCR engine (nothing leaves the server) and stay <em>unconfirmed</em> until a physicist checks them. CT units with no report and no screen get CTDIvol from the image headers instead (DLP estimated).</p>
+{% if screen_units %}<table><thead><tr><th>Screen layout</th><th>Type</th><th>Template</th><th class="num">Waiting</th><th class="num">Read, unconfirmed</th><th class="num">Confirmed</th><th>Last received</th><th></th></tr></thead><tbody>
+{% for u in screen_units %}<tr><td>{{ u.label }}</td><td>{{ mod(u.modality) }}</td>
+<td>{% if u.template %}<span class="badge st-resolved">{{ u.template.regions|length }} boxes</span>{% else %}<span class="badge sev-critical">none yet</span>{% endif %}</td>
+<td class="num">{{ u.waiting }}</td><td class="num">{{ u.counts.get('read', 0) }}</td><td class="num">{{ u.counts.get('confirmed', 0) }}</td>
+<td class="small">{{ u.last.strftime('%Y-%m-%d %H:%M') if u.last else '' }}</td>
+<td>{% if u.open_id %}<a class="btn sm" href="/screens/{{ u.open_id }}{{ '' if u.template else '/template' }}">{{ 'Review' if u.template else 'Draw template' }}</a>{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted small">No dose screens received. {% if not tesseract %}Tesseract OCR is not installed on this server (<code>apt install tesseract-ocr</code>); it is needed only if a unit sends dose screens.{% endif %}</p>{% endif %}
+</div>
+<div class="card"><h2>Re-read saved reports</h2>
+<p class="small muted">Every received report is kept on disk. Re-reading applies the current software and code aliases to past exams: values are filled in or corrected (never blanked), physicist edits are kept, reports that failed before are tried again, and dose estimates and alert rules are recomputed for exams that changed.</p>
+<form method="post" action="/system/reparse" class="filters"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Units <select name="device_id"><option value="0">All units</option>{% for r in reps %}<option value="{{ r.device.id }}">{{ r.device.label }}</option>{% endfor %}</select></label>
+<button {{ 'disabled' if status.running }}>Re-read saved reports</button></form>
+<p class="small muted">From the command line: <code>dosetrack reparse [--device ID] [--since YYYY-MM-DD]</code></p></div>
+{% endblock %}

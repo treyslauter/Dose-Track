@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Fleet: change log{% endblock %}
+{% block content %}
+<h1>Fleet</h1>
+{% include "_fleet_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if has_role(user, 'physicist') %}
+<div class="card">
+  <h2>Log a protocol change or corrective action</h2>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Date</label><input type="date" name="changed_on" value="{{ today }}">
+    <label>Scanner</label><select name="device_id"><option value="">All scanners</option>{% for d in devices %}<option value="{{ d.id }}">{{ d.label }}</option>{% endfor %}</select>
+    <label>Standard protocol</label><select name="standard_protocol_id"><option value="">All protocols</option>{% for sp in stds %}<option value="{{ sp.id }}">{{ sp.name }}</option>{% endfor %}</select>
+    <label>Kind</label><select name="kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select>
+    <label>What changed</label><textarea name="description" required></textarea>
+    <label>Why</label><input name="reason">
+    <label>Expected effect</label><input name="expected_effect">
+    <label>Status</label><select name="status"><option value="done">Done</option><option value="planned">Planned</option><option value="verified">Verified</option></select>
+    <span></span><button type="submit">Log change</button>
+  </form>
+</div>
+{% endif %}
+<div class="card">
+  <h2>Change log</h2>
+  <p class="small muted">Changes appear as dashed markers on the drift charts of the scanner and protocol they apply to, so you can see whether a change had the effect you expected.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Scanner</th><th>Protocol</th><th>Kind</th><th>What changed</th><th>Why</th><th>Expected effect</th><th>Status</th><th>By</th></tr></thead>
+    <tbody>{% for c in changes %}<tr><td>{% if c.device_id and c.standard_protocol_id %}<a href="/fleet/chart?device={{ c.device_id }}&sp={{ c.standard_protocol_id }}">{{ c.changed_on }}</a>{% else %}{{ c.changed_on }}{% endif %}</td><td>{{ c.device.label if c.device else 'All' }}</td><td>{{ c.standard_protocol.name if c.standard_protocol else 'All' }}</td><td>{{ c.kind }}</td><td style="white-space:pre-line">{{ c.description }}</td><td class="small">{{ c.reason or '' }}</td><td class="small">{{ c.expected_effect or '' }}</td><td>{{ c.status }}</td><td class="small muted">{{ c.created_by }}</td></tr>
+    {% else %}<tr><td colspan="9" class="muted">Nothing logged yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

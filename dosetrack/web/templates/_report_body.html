@@ -1,0 +1,64 @@
+<h1>{{ title }}</h1>
+<p>Period {{ d.start }} to {{ d.end }}{% if d.site %} · {{ d.site }}{% endif %} · data as of {{ d.generated }} · {{ brand }} {{ version }}</p>
+
+<h2>1. Summary</h2>
+<p>{{ d.exams }} exams ({{ d.exams_ct }} CT, {{ d.exams_xa }} fluoroscopy / interventional). {{ d.alerts }} alerts after grouping
+({{ d.alerts_per_100 if d.alerts_per_100 is not none else '—' }} per 100 exams). {{ d.significant|length }} significant dose events.
+Skin follow-ups: {{ d.followups.started }} started, {{ d.followups.complete }} complete, {{ d.followups.open }} open.</p>
+<table style="width:100%"><tr><td style="width:50%;border:none;vertical-align:top"><strong>Exams</strong>{{ charts.volume }}</td>
+<td style="border:none;vertical-align:top"><strong>Alerts per 100 exams</strong>{{ charts.alerts }}</td></tr></table>
+<table><thead><tr><th>Scanner / room</th><th>CT</th><th>Fluoroscopy</th><th>Radiography</th><th>Total</th></tr></thead><tbody>
+{% for v in d.volume %}<tr><td>{{ v.scanner }}</td><td>{{ v.CT }}</td><td>{{ v.XA }}</td><td>{{ v.DX }}</td><td>{{ v.total }}</td></tr>{% endfor %}</tbody></table>
+
+<h2>2. Significant dose events</h2>
+{% set fl = d.significant|selectattr('kind', 'equalto', 'fluoro')|list %}{% set ct = d.significant|selectattr('kind', 'equalto', 'ct')|list %}
+<p><strong>Fluoroscopy at or above the substantial radiation dose level</strong> (Ka,r ≥ 5 Gy or peak skin dose ≥ 3 Gy, NCRP 168): {{ fl|length }}.
+{% set sent = fl|selectattr('sentinel')|list %}{% if sent %}<strong>{{ sent|length }} possible sentinel event{{ 's' if sent|length > 1 }} (peak skin dose above 15 Gy).</strong>{% endif %}</p>
+{% if fl %}<table><thead><tr><th>Accession</th><th>Date</th><th>Room</th><th>Procedure</th><th>Ka,r (Gy)</th><th>Peak skin dose (Gy)</th><th>Follow-up</th><th>Finding</th></tr></thead><tbody>
+{% for e in fl %}<tr><td><a href="/studies/{{ e.study_id }}">{{ e.accession }}</a></td><td>{{ e.date }}</td><td>{{ e.scanner }}</td><td>{{ e.procedure }}</td><td>{{ e.kar_gy|fmt }}</td><td>{{ e.psd_gy|fmt }}{% if e.sentinel %} ▲{% endif %}</td><td>{{ e.followup }}</td><td>{{ e.finding or '—' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<p><strong>CT exams with a critical alert</strong> (notification or alert values): {{ ct|length }}.</p>
+{% if ct %}<table><thead><tr><th>Accession</th><th>Date</th><th>Scanner</th><th>Exam</th><th>Alert</th><th>Value</th><th>Threshold</th><th>Outcome</th></tr></thead><tbody>
+{% for e in ct %}<tr><td><a href="/studies/{{ e.study_id }}">{{ e.accession }}</a></td><td>{{ e.date }}</td><td>{{ e.scanner }}</td><td>{{ e.procedure }}</td><td>{{ e.alert }}</td><td>{{ e.value|fmt }}</td><td>{{ e.threshold|fmt }}</td><td>{{ e.outcome }}{% if e.reason %} ({{ e.reason }}){% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+<h2>3. Alerts and their outcomes</h2>
+<table><thead><tr><th>Rule</th><th>Severity</th><th>Raised</th><th>Closed</th><th>No action</th><th>Action</th><th>False alarm</th><th>Median time to close (h)</th></tr></thead><tbody>
+{% for r in d.alert_rows %}<tr><td>{{ r.rule }}</td><td>{{ r.severity }}</td><td>{{ r.raised }}</td><td>{{ r.closed }}</td><td>{{ r.appropriate }}</td><td>{{ r.action }}</td><td>{{ r.false_alarm }}</td><td>{{ r.median_hours if r.median_hours is not none else '—' }}</td></tr>
+{% else %}<tr><td colspan="8">No alerts.</td></tr>{% endfor %}</tbody></table>
+
+<h2>4. Reference levels</h2>
+<p>Adult CT and fluoroscopy exams by standard exam, median and 75th percentile against the reference level in use.</p>
+<table><thead><tr><th>Exam</th><th>Exams</th><th>Quantity</th><th>Median</th><th>75th pct</th><th>Reference</th><th>Quantity</th><th>Median</th><th>75th pct</th><th>Reference</th></tr></thead><tbody>
+{% for r in d.reference %}<tr><td>{{ r.protocol }}</td><td>{{ r.n }}</td><td>{{ r.q1 }} ({{ r.u1 }})</td><td{% if r.over %} style="color:#c62828;font-weight:600"{% endif %}>{{ r.median1|fmt if r.median1 is not none else '—' }}</td><td>{{ r.p75_1|fmt if r.p75_1 is not none else '—' }}</td><td>{{ r.ref1|fmt if r.ref1 else '—' }}</td>
+<td>{{ r.q2 }} ({{ r.u2 }})</td><td>{{ r.median2|fmt if r.median2 is not none else '—' }}</td><td>{{ r.p75_2|fmt if r.p75_2 is not none else '—' }}</td><td>{{ r.ref2|fmt if r.ref2 else '—' }}</td></tr>{% endfor %}</tbody></table>
+{% if d.drl_updates %}
+<h3 id="drl-table">Local reference levels and typical values (ICRP 135)</h3>
+<p>With two or more scanners doing an exam, the suggested local DRL is the 75th percentile of the scanners' medians. With one scanner, the median is a typical value: compare it with the reference level; it is not offered as a replacement.</p>
+<table><thead><tr><th>Exam</th><th>Quantity</th><th>Exams</th><th>Current</th><th>Suggested</th><th>Change</th><th>Basis</th></tr></thead><tbody>
+{% for u in d.drl_updates %}<tr><td>{{ u.protocol }}</td><td>{{ u.quantity }} ({{ u.unit }})</td><td>{{ u.n }}</td><td>{{ u.current|fmt if u.current else '—' }}</td><td>{{ u.proposed }}</td><td>{{ (u.change_pct ~ ' %') if u.change_pct is not none else 'new' }}</td><td>{{ u.basis }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+
+<h2>5. Drift, protocol changes and change proposals</h2>
+<p>{{ d.drift|length }} drift signals; {{ d.changes|length }} protocol changes logged.</p>
+{% if d.drift %}<table><thead><tr><th>Week</th><th>Scanner</th><th>Exam</th><th>Measure</th><th>Rule</th><th>Direction</th><th>Status</th></tr></thead><tbody>
+{% for f in d.drift %}<tr><td>{{ f.week }}</td><td>{{ f.scanner }}</td><td>{{ f.protocol }}</td><td>{{ f.metric }}</td><td>{{ f.rule }}</td><td>{{ f.direction }}</td><td>{{ f.status }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if d.changes %}<table><thead><tr><th>Date</th><th>Scanner</th><th>Exam</th><th>Kind</th><th>Description</th><th>Status</th></tr></thead><tbody>
+{% for c in d.changes %}<tr><td>{{ c.date }}</td><td>{{ c.scanner }}</td><td>{{ c.protocol }}</td><td>{{ c.kind }}</td><td>{{ c.description }}</td><td>{{ c.status }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if d.proposals %}<table><thead><tr><th>Proposal</th><th>Status</th><th>Live from</th><th>Result</th></tr></thead><tbody>
+{% for p in d.proposals %}<tr><td>{{ p.title }}</td><td>{{ p.status }}</td><td>{{ p.implemented_on or '—' }}</td><td>{{ p.result or '—' }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+<h2>6. Physics surveys</h2>
+<table><thead><tr><th>Unit</th><th>Type</th><th>Last survey</th><th>Status</th><th>Flags</th></tr></thead><tbody>
+{% for u in d.surveys %}<tr><td>{{ u.unit }}</td><td>{{ u.category }}</td><td>{{ u.last or 'none recorded' }}</td><td>{{ u.due }}</td><td>{{ u.flags|join('; ') or '—' }}</td></tr>{% endfor %}</tbody></table>
+
+{% if d.cms %}<h2>7. CMS1074 estimate</h2>
+<p>Internal estimate (not an official submission): {{ d.cms.num }} of {{ d.cms.den }} eligible adult CT exams above the dose or noise thresholds ({{ d.cms.rate if d.cms.rate is not none else '—' }} %).</p>{% endif %}
+
+<h2>8. Documentation checklist</h2>
+<table><thead><tr><th>Requirement</th><th>Evidence from DoseTrack</th><th>Met</th></tr></thead><tbody>
+{% for c in d.checklist %}<tr><td>{{ c.ref }}</td><td>{{ c.evidence }}</td><td>{{ 'yes' if c.ok else ('review' if c.ok is none else 'no') }}</td></tr>{% endfor %}</tbody></table>
+
+<h2>9. Physicist's comments</h2>
+<p style="white-space:pre-wrap">{{ rep.comments or 'None.' }}</p>
+{% if signing %}
+<div class="sigblock" style="border:2px solid #2e7d32;padding:10px 14px;margin-top:20px"><strong>Signed</strong> by {{ rep.signed_by }} on {{ rep.signed_at.strftime('%Y-%m-%d %H:%M') }}. This report is frozen; its SHA-256 is recorded in DoseTrack.</div>
+{% else %}<p><em>Draft, not signed.</em></p>{% endif %}

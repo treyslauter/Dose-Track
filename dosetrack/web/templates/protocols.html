@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Protocol names{% endblock %}
+{% block content %}
+<h1>Protocol names</h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<p class="muted">Every scanner names its exams differently. Each row below is one name as DoseTrack received it, after collapsing spelling differences (so <em>ABD/PEL W/O</em> and <em>Abd_Pel_WO</em> share a row). Assign each to a <a href="/protocols/standard">standard protocol</a>, and analytics and protocol-specific alert rules will treat all of them as one exam. <strong>Auto</strong> rows matched with high confidence and are already in use; approve them to lock them in. <strong>Ignore</strong> QA, phantom and test names to keep them out of statistics.</p>
+<form class="filters" method="get">
+  <label>Show<select name="status">
+    {% for k, l in [('review','Needs review'),('unmapped','No match'),('suggested','Suggested'),('auto','Auto-matched'),('approved','Approved'),('ignored','Ignored'),('all','All')] %}
+    <option value="{{ k }}" {{ 'selected' if f.status == k }}>{{ l }}{% if k in counts %} ({{ counts[k] }}){% endif %}</option>{% endfor %}</select></label>
+  <label>Modality<select name="modality"><option value="">All</option><option value="CT" {{ 'selected' if f.modality == 'CT' }}>CT</option><option value="XA" {{ 'selected' if f.modality == 'XA' }}>Fluoro / IR</option></select></label>
+  <label>Search<input name="q" value="{{ f.q }}" placeholder="e.g. ABDOMEN"></label>
+  <button type="submit">Filter</button>
+  <a class="btn secondary" href="/protocols/standard">Standard protocol list</a>
+</form>
+{% set can = has_role(user, 'physicist') %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="back" value="/protocols?status={{ f.status }}&modality={{ f.modality }}&q={{ f.q }}">
+  {% if can %}
+  <div class="filters" style="margin-bottom:10px">
+    <span class="muted small">With selected rows:</span>
+    <button name="action" value="approve" class="secondary">Approve suggestion</button>
+    <select name="standard_protocol_id"><option value="">Map to…</option>
+      {% for sp in stds %}<option value="{{ sp.id }}">{{ sp.modality }} · {{ sp.name }}</option>{% endfor %}</select>
+    <button name="action" value="map" class="secondary">Map</button>
+    <button name="action" value="ignore" class="secondary">Ignore (not a patient exam)</button>
+    <span style="flex:1"></span>
+    <button name="action" value="rematch" class="secondary" title="Re-score every name that nobody has reviewed yet">Re-run matching</button>
+  </div>
+  {% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr>{% if can %}<th><input type="checkbox" id="all" title="Select all"></th>{% endif %}<th>Mod</th><th>Name as received</th><th>Scanners</th><th class="num">Studies</th><th>Standard protocol</th><th class="num">Match</th><th>Status</th>{% if can %}<th>Change</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for m in rows %}
+      <tr>
+        {% if can %}<td><input type="checkbox" name="ids" value="{{ m.id }}" class="rowbox"></td>{% endif %}
+        <td>{{ mod(m.modality) }}</td>
+        <td>{{ (m.variants or [m.normalized])[0] }}{% if (m.variants or [])|length > 1 %}<div class="muted small">also: {{ m.variants[1:6]|join(' · ') }}{% if m.variants|length > 6 %} …{% endif %}</div>{% endif %}<div class="muted small"><code>{{ m.normalized }}</code></div></td>
+        <td class="small">{{ (m.devices or [])|join(', ') }}</td>
+        <td class="num"><a href="/studies?q={{ ((m.variants or [''])[0])|urlencode }}">{{ m.study_count }}</a></td>
+        <td>{{ m.standard_protocol.name if m.standard_protocol else '—' }}</td>
+        <td class="num">{{ '%.0f%%'|format(m.confidence * 100) if m.confidence is not none else '—' }}</td>
+        <td><span class="badge {{ {'approved':'st-resolved','auto':'sev-notice','suggested':'sev-warning','unmapped':'sev-critical','ignored':'st-acknowledged'}[m.status] }}">{{ {'unmapped':'no match','auto':'auto'}.get(m.status, m.status) }}</span>{% if m.reviewed_by %}<div class="muted small">{{ m.reviewed_by }}</div>{% endif %}</td>
+        {% if can %}<td style="white-space:nowrap"><select name="row_{{ m.id }}">
+          {% if not m.standard_protocol_id %}<option value="" selected>Choose…</option>{% endif %}
+          {% for sp in stds if sp.modality == m.modality %}<option value="{{ sp.id }}" {{ 'selected' if m.standard_protocol_id == sp.id }}>{{ sp.name }}</option>{% endfor %}</select>
+          <button name="single" value="{{ m.id }}" class="secondary">Save</button></td>{% endif %}
+      </tr>
+    {% else %}<tr><td colspan="9" class="muted">Nothing here.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</form>
+<script>
+(function () {
+  const all = document.getElementById('all');
+  if (all) all.addEventListener('change', () => document.querySelectorAll('.rowbox').forEach(b => { b.checked = all.checked; }));
+})();
+</script>
+{% endblock %}

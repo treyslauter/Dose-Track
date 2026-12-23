@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Patients{% endblock %}
+{% block content %}
+<h1>Patients</h1>
+<form class="filters" method="get">
+  <label>Search<input name="q" value="{{ q }}" placeholder="Patient ID or name"></label>
+  <button type="submit">Search</button>
+</form>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Patient</th><th>Patient ID</th><th>Sex</th><th>Birth date</th><th class="num">Studies</th><th>Last study</th></tr></thead>
+  <tbody>
+  {% for p, n, last in rows %}
+    <tr><td><a href="/patients/{{ p.id }}">{{ p.name or '—' }}</a></td><td>{{ p.patient_id }}</td><td>{{ p.sex or '—' }}</td><td>{{ p.birth_date or '—' }}</td><td class="num">{{ n }}</td><td>{{ last.strftime('%Y-%m-%d') if last }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No patients found.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

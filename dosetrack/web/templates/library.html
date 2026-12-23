@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Fleet: protocol library{% endblock %}
+{% block content %}
+<h1>Fleet</h1>
+<p class="small"><a href="/protocol-changes"><strong>Protocol change workflow</strong></a>: propose, predict, approve, then compare before and after automatically.</p>
+{% include "_fleet_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% set c = lib.counts %}
+<div class="grid g4">
+  <a class="card tile" href="?flag=unused"><div class="label">Not used in 90 days</div><div class="value">{{ c.get('unused', 0) }}</div><div class="sub">retire candidates</div></a>
+  <a class="card tile" href="?flag=duplicate"><div class="label">Duplicates</div><div class="value">{{ c.get('duplicate', 0) }}</div><div class="sub">same exam, same scanner</div></a>
+  <a class="card tile" href="?flag=rare"><div class="label">Rarely used</div><div class="value">{{ c.get('rare', 0) }}</div><div class="sub">fewer than 3 exams in 90 days</div></a>
+  <a class="card tile" href="?flag=unmapped"><div class="label">Not grouped</div><div class="value">{{ c.get('unmapped', 0) }}</div><div class="sub">no standard protocol</div></a>
+</div>
+<div class="card">
+  <h2>Protocols in use on each scanner</h2>
+  <form class="filters" method="get">
+    <select name="device" aria-label="Scanner"><option value="">All CT scanners</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if device == d.id|string }}>{{ d.label }}</option>{% endfor %}</select>
+    <select name="flag" aria-label="Flag"><option value="">All protocols</option>{% for k, l in [('unused', 'Not used in 90 days'), ('duplicate', 'Duplicates'), ('rare', 'Rarely used'), ('unmapped', 'Not grouped')] %}<option value="{{ k }}" {{ 'selected' if flag == k }}>{{ l }}</option>{% endfor %}</select>
+    <label class="small"><input type="checkbox" name="retired" value="1" {{ 'checked' if retired }}> show retired ({{ c.get('retired', 0) }})</label>
+    <button type="submit" class="secondary">Show</button>
+    {% if has_role(user, 'physicist') %}<a class="btn secondary" href="/library.csv">Export (CSV)</a>{% endif %}
+  </form>
+  {% if has_role(user, 'physicist') %}<form method="post" class="inline-form" style="margin-bottom:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="refresh" class="secondary">Refresh usage</button><span class="small muted">&nbsp;Usage is rebuilt from the dose reports daily and when you press this.</span></form>{% endif %}
+  <p class="small muted">Built from the protocol names in the dose reports, so it shows what is actually run, not every protocol stored on the scanner. A protocol that's never run won't appear here: compare with the scanner's own list at your annual protocol review.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Scanner</th><th>Protocol (as named on the scanner)</th><th>Standard protocol</th><th class="num">Exams (90 d)</th><th>Last used</th><th class="num">kVp</th><th class="num">Pitch</th><th class="num">CTDIvol</th><th class="num">DLP</th><th class="num">Noise</th><th>Flags</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set p = r.p %}
+      <tr id="sp{{ p.id }}"><td style="white-space:nowrap">{{ p.device.label }}</td><td>{{ p.name }}</td><td>{{ p.standard_protocol.name if p.standard_protocol else '—' }}</td>
+        <td class="num">{{ p.n_studies }} ({{ p.n_recent }})</td><td style="white-space:nowrap">{{ p.last_seen.strftime('%Y-%m-%d') if p.last_seen }}</td>
+        <td class="num">{{ (p.kvp_values or [])|map('int')|join('/') }}</td><td class="num">{{ (p.pitch_values or [])|join('/') }}</td>
+        <td class="num">{{ p.median_ctdivol_mgy|fmt }}</td><td class="num">{{ p.median_dlp_mgycm|fmt }}</td><td class="num">{{ p.median_noise_hu|fmt }}</td>
+        <td class="small">{% for k, t in r.flags %}<span class="badge {{ 'sev-warning' if k in ('unused', 'duplicate') else 'st-acknowledged' }}" title="{{ t }}">{{ k }}</span> {% endfor %}{% if r.dose_gap and r.dose_gap > 1.2 %}<div class="muted">dose differs ×{{ r.dose_gap }} between the duplicates</div>{% endif %}</td>
+        <td>{% if has_role(user, 'physicist') %}<form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ p.id }}">
+          <select name="status" aria-label="Status for {{ p.name }}">{% for k, l in statuses.items() %}<option value="{{ k }}" {{ 'selected' if p.status == k }}>{{ l }}</option>{% endfor %}</select>
+          <input name="note" placeholder="note" style="width:7em" aria-label="Note"><button class="secondary">Save</button></form>
+          {% else %}{{ statuses[p.status] }}{% endif %}{% if p.notes %}<details class="small muted"><summary>History</summary><div style="white-space:pre-line">{{ p.notes }}</div></details>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="12" class="muted">No protocols match.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="card">
+  <h2>Which protocol each scanner uses for each exam</h2>
+  <p class="small muted">Protocols used in the last 90 days. More than one name in a cell is a consolidation candidate; very different names across scanners make harmonisation harder.</p>
+  <div class="table-wrap"><table class="small">
+    <thead><tr><th>Standard protocol</th>{% for d in lib.devices %}<th>{{ d }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for sp, cells in lib.matrix.items() %}<tr><td>{{ sp }}</td>{% for d in lib.devices %}<td class="{{ 'leap-bad' if cells.get(d, [])|length > 1 }}">{{ cells.get(d, ['—'])|join(' · ') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

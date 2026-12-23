@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Consultant access and digest{% endblock %}
+{% block content %}
+<h1>Consultant access and digest</h1>
+<p class="muted">How an outside consulting physicist monitors this hospital without opening the server to the internet. The consultant signs in through the hospital's own VPN or virtual desktop. Optionally, a de-identified digest is e-mailed through the hospital's mail relay. {% if not can_edit %}Only an administrator can change these settings.{% endif %}</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+{% if err %}<div class="flash" style="border-left:4px solid var(--critical)">{{ err }}</div>{% endif %}
+
+<div class="grid g2">
+<div class="card"><h2>1. Consultant sign-in over the VPN</h2>
+<table><tbody>
+<tr><th>Consultant accounts</th><td>{% for u in consultants %}{{ u.full_name or u.username }} <span class="muted small">({{ u.username }}, {{ 'directory' if u.auth_source == 'ldap' else 'local' }}{% if not u.active %}, disabled{% endif %}{% if u.access_expires %}, access ends {{ u.access_expires.strftime('%Y-%m-%d') }}{% else %}, <span class="sev-text-warning">no end date</span>{% endif %}{% if u.last_login %}, last sign-in {{ u.last_login.strftime('%Y-%m-%d %H:%M') }}{% endif %})</span>{{ '' if loop.last else ', ' }}{% else %}<span class="muted">none yet</span>{% endfor %}</td></tr>
+<tr><th>Directory group</th><td>{{ s.ldap_group_consultant or '—' }} <span class="muted small">DOSETRACK_LDAP_GROUP_CONSULTANT</span></td></tr>
+<tr><th>Allowed networks</th><td>{{ s.consultant_networks or 'any internal address' }} <span class="muted small">DOSETRACK_CONSULTANT_NETWORKS (set this to the VPN address pool)</span></td></tr>
+<tr><th>Idle sign-out</th><td>{{ s.consultant_idle_timeout_min }} min <span class="muted small">(staff: {{ s.session_idle_timeout_min }} min)</span></td></tr>
+</tbody></table>
+<p class="small muted">A consultant can do what a physicist can (review, acknowledge, follow-ups, reports) but cannot manage users or system settings. Every page a consultant opens is written to the audit log (below). Give local consultant accounts an end date on the <a href="/users">Users</a> page.</p></div>
+
+<div class="card"><h2>2. De-identified digest by e-mail</h2>
+{% if not s.consult_digest_allowed %}<p><strong>Switched off by IT</strong> (DOSETRACK_CONSULT_DIGEST_ALLOWED=false). Nothing is sent whatever is set here.</p>{% endif %}
+<form method="post" action="/system/consult/digest"><input type="hidden" name="csrf" value="{{ csrf }}">
+<fieldset {{ 'disabled' if not can_edit }} style="border:0;padding:0;margin:0">
+<div class="form-grid">
+  <label>Send the digest</label><label style="font-weight:normal"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.enabled }}> On (off by default)</label>
+  <label>How often</label><select name="frequency"><option value="daily" {{ 'selected' if cfg.frequency == 'daily' }}>Daily</option><option value="weekly" {{ 'selected' if cfg.frequency == 'weekly' }}>Weekly</option></select>
+  <label>Day (weekly)</label><select name="weekday">{% for w in weekdays %}<option value="{{ loop.index0 }}" {{ 'selected' if cfg.weekday == loop.index0 }}>{{ w }}</option>{% endfor %}</select>
+  <label>Hour (local time)</label><input name="hour" type="number" min="0" max="23" value="{{ cfg.hour }}">
+  <label>Recipients</label><input name="recipients" value="{{ cfg.recipients }}" placeholder="physicist@onephysics.com">
+  <label>Alert lines listed</label><input name="max_items" type="number" min="0" max="50" value="{{ cfg.max_items }}">
+  <label>Scanner names</label><label style="font-weight:normal"><input type="checkbox" name="pseudonymise_scanners" value="1" {{ 'checked' if cfg.pseudonymise_scanners }}> Replace with "CT A", "XA B"</label>
+  <label>Server address over the VPN</label><input name="link_base" value="{{ cfg.link_base }}" placeholder="{{ s.base_url }}">
+</div>
+{% if can_edit %}<button type="submit">Save</button>{% endif %}
+</fieldset></form>
+{% if can_edit %}<form method="post" action="/system/consult/send" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary" {{ 'disabled' if not (cfg.enabled and cfg.recipients and s.consult_digest_allowed) }}>Send a digest now</button></form>{% endif %}
+<p class="small muted">What it contains: counts, trends, rule names, dose values, scanner and site names, and alert reference numbers. What it never contains: patient names, IDs, accession numbers, ages, or dates finer than the period. The reference numbers only open an alert for someone signed in here over the VPN. It goes through the hospital's mail relay ({{ s.smtp_host or 'not configured' }}). This server makes no internet connection.</p></div>
+</div>
+
+<div class="card"><h2>Next digest, as it would be sent now</h2>
+<p><strong>Subject:</strong> {{ preview[0] }}</p>
+<pre style="white-space:pre-wrap;font-size:12.5px;max-height:420px;overflow:auto">{{ preview[1] }}</pre></div>
+
+<div class="card"><h2>Every digest built</h2>
+<table><thead><tr><th>#</th><th>Built</th><th>Period</th><th>How</th><th>To</th><th>Result</th><th>SHA-256</th></tr></thead><tbody>
+{% for d in digests %}<tr><td><a href="/system/consult/digest/{{ d.id }}">{{ d.id }}</a></td><td>{{ d.created_at.strftime('%Y-%m-%d %H:%M') }}</td><td class="small">{{ d.period_from.strftime('%Y-%m-%d %H:%M') }} – {{ d.period_to.strftime('%Y-%m-%d %H:%M') }}</td><td class="small">{{ d.trigger }}</td><td class="small">{{ d.recipients }}</td><td>{% if d.sent %}<span class="badge st-resolved">sent</span>{% else %}<span class="badge sev-critical">failed</span> <span class="small">{{ d.error }}</span>{% endif %}</td><td class="small"><code>{{ d.sha256[:12] }}…</code></td></tr>
+{% else %}<tr><td colspan="7" class="muted">None yet.</td></tr>{% endfor %}</tbody></table></div>
+
+<div class="card"><h2>Consultant activity (latest 200)</h2>
+<table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Page or item</th><th>Detail</th></tr></thead><tbody>
+{% for a in activity %}<tr><td class="small">{{ a.at.strftime('%Y-%m-%d %H:%M:%S') if a.at }}</td><td>{{ a.username }}</td><td>{{ a.action }}</td><td class="small"><code>{{ a.target or '' }}</code></td><td class="small">{{ a.detail or '' }}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No consultant activity.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

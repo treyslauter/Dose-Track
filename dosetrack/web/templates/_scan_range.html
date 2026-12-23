@@ -1,0 +1,46 @@
+<div class="card" id="scan-range">
+  <h2>Scan range on the patient <span class="muted small">used for organ dose</span></h2>
+  {% set sj = scan_json %}
+  <p class="small">
+    Mapping: <span class="badge {{ 'st-resolved' if sj.confidence == 'high' else ('sev-warning' if sj.confidence == 'medium' else 'sev-notice') }}">{{ sj.confidence or 'not mapped' }}</span>
+    {{ sj.method or 'No scan ranges yet.' }}{% if sj.manual %} <strong>Adjusted by a physicist.</strong>{% endif %}
+    · Height {{ sj.height_cm|round|int if sj.height_cm else 'not reported (reference ' ~ sj.body_cm|round|int ~ ' cm used)' }}{% if sj.height_source == 'manual' %} (entered){% endif %}
+    {% if sj.centering_text %}· Centring: <span class="{{ 'leap-bad' if sj.centering_flag == 'warning' else '' }}">{{ sj.centering_text }}</span>{% if sj.mis_factor > 1 %} (peripheral organs × {{ sj.mis_factor }}){% endif %}{% endif %}
+  </p>
+  {% if sj.series %}
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <div class="sr-panel">
+      <div class="sr-tools" role="group" aria-label="Picture behind the scan range">
+        <span class="sr-seg" id="sr-src"><button type="button" data-v="topogram">Patient's topogram</button><button type="button" data-v="phantom">Phantom</button></span>
+        <span class="sr-seg" id="sr-view"><button type="button" data-v="frontal">Front</button><button type="button" data-v="lateral">Side</button></span>
+        <label class="small"><input type="checkbox" id="sr-organs"> Organs</label>
+      </div>
+      <svg id="sr-svg" width="640" height="666" viewBox="0 0 640 666" style="touch-action:none;user-select:none;-webkit-user-select:none;max-width:100%;height:auto" role="img" aria-label="Scan range of each series on the patient"></svg>
+      <p class="muted small" id="sr-caption"></p>
+    </div>
+    <form method="post" action="/studies/{{ s.id }}/scan-range" style="flex:1;min-width:300px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <table class="small"><thead><tr><th>Series</th><th class="num">From (cm)</th><th class="num">To (cm)</th><th class="num muted">Automatic</th></tr></thead>
+      <tbody>{% for r in sj.series %}<tr>
+        <td><span class="sr-swatch" data-i="{{ loop.index0 }}"></span>{{ r.label }}{% if r.monitoring %} <span class="muted">(bolus tracking)</span>{% endif %}<div class="muted">CTDIvol {{ r.ctdi|fmt }} mGy</div></td>
+        <td class="num"><input name="start_{{ r.id }}" id="sr-s-{{ loop.index0 }}" type="number" step="0.5" value="{{ r.start }}" style="width:80px" {{ '' if has_role(user, 'physicist') else 'readonly' }}></td>
+        <td class="num"><input name="end_{{ r.id }}" id="sr-e-{{ loop.index0 }}" type="number" step="0.5" value="{{ r.end }}" style="width:80px" {{ '' if has_role(user, 'physicist') else 'readonly' }}></td>
+        <td class="num muted">{{ r.auto_start|fmt }}–{{ r.auto_end|fmt }}</td></tr>{% endfor %}</tbody></table>
+      <p class="muted small">Centimetres below the top of the head. {% if has_role(user, 'physicist') %}Drag a band to move it or its top or bottom edge to resize it, or type the values. Organ doses and effective dose are recalculated; the automatic ranges are kept and every change is logged.{% endif %}</p>
+      {% if has_role(user, 'physicist') %}
+      <p><input name="reason" placeholder="Reason (e.g. range checked on the topogram)" style="width:100%"></p>
+      <p><button name="action" value="apply">Recalculate organ doses</button>{% if sj.manual %} <button name="action" value="restore" class="secondary">Restore automatic ranges</button>{% endif %}</p>
+      {% endif %}
+      {% if sj.log %}<details class="small"><summary>Change log ({{ sj.log|length }})</summary><ul>{% for h in sj.log %}<li>{{ h.at }} {{ h.by }}: {{ h.reason or 'ranges adjusted' }}{% if h.e_before is not none and h.e_after is not none %}; ICRP 103 E {{ h.e_before|fmt(2) }} → {{ h.e_after|fmt(2) }} mSv{% endif %}</li>{% endfor %}</ul></details>{% endif %}
+    </form>
+  </div>
+  <details class="small"><summary>How the scan range is placed</summary>
+    <p>Scan positions come from the dose report (Top and Bottom Z Location of Scanning Length) or, if absent, from the first and last image of the main series. The top of the head is found on the localizer pulled from PACS (or placed above the shoulders seen on it, scaled to height). Organ positions follow ICRP Publication 89 reference anatomy, fitted to the Lee et al. 2011 coefficients and scaled by the patient's height ÷ reference height ({{ sj.hs }}). The patient's topogram is shown when it has been pulled from PACS and is still kept; it is placed by its own z positions. Otherwise the range is drawn on a phantom: a simulated topogram made from a whole-body CT, stretched along the body so its organs sit where the organ dose model has them, and scaled to the patient's height. The phantom is not this patient.</p>
+    <p class="muted">{{ phantom_credit }}</p>
+  </details>
+  <script type="application/json" id="sr-data">{{ sj|tojson }}</script>
+  <script src="/static/scanrange.js?v={{ version }}" data-editable="{{ 'true' if has_role(user, 'physicist') else 'false' }}"></script>
+  {% else %}
+  <p class="muted small">No scan ranges yet: they appear when the dose report or the CT images give scan positions, or a standard body region is recognised.</p>
+  {% endif %}
+</div>

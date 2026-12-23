@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}New document{% endblock %}
+{% block content %}
+<h1>Create a report or letter</h1>
+<p class="muted">{{ s.patient.name or s.patient.patient_id }} · {{ s.study_description or 'Study' }} · {{ s.study_datetime.strftime('%Y-%m-%d') }}{% if alert %} · alert: {{ alert.title }}{% endif %}</p>
+<div class="grid g2" style="grid-template-columns: 280px 1fr">
+  <div class="card">
+    <h2>Template</h2>
+    <ul style="list-style:none;padding:0">
+    {% for t in tpls %}<li style="margin:6px 0"><a href="?template={{ t.id }}{% if alert %}&alert={{ alert.id }}{% endif %}" {% if chosen and chosen.id == t.id %}style="font-weight:700"{% endif %}>{{ t.name }}</a><div class="small muted">{{ t.description or '' }}</div></li>{% endfor %}
+    </ul>
+    {% if chosen and not error %}
+    <form method="post" action="/studies/{{ s.id }}/documents">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="template_id" value="{{ chosen.id }}">
+      <input type="hidden" name="alert_id" value="{{ alert.id if alert else '' }}">
+      <button type="submit">Save as draft</button>
+    </form>
+    {% endif %}
+    <p class="small muted" style="margin-top:12px">Wording comes from the template. Change it under <a href="/letters/templates">Templates</a>; add case-specific notes after saving.</p>
+  </div>
+  <div>
+    {% if error %}<div class="card"><p class="leap-bad">Template error: {{ error }}</p></div>{% endif %}
+    {% if preview %}<div class="doc-paper">{{ preview|safe }}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}{{ r.device.label }} data{% endblock %}
+{% block content %}
+<p class="small"><a href="/system/scanners">Scanner data</a> ›</p>
+<h1>{{ mod(r.device.category) }} {{ r.device.label }} <span class="muted small">{{ r.device.manufacturer or '' }} {{ r.device.model or '' }}</span>{% if r.new %} <span class="badge sev-notice">new</span>{% endif %}</h1>
+<p class="muted">{{ r.total }} studies since {{ r.first_seen.strftime('%Y-%m-%d') if r.first_seen else '—' }}; the checks below use the last {{ r.n }}.</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% include "_reparse_status.html" %}
+<div class="grid g2">
+<div class="card"><h2>Values DoseTrack reads</h2>
+<table><thead><tr><th>Value</th><th class="num">Sent in</th><th>Needed for</th></tr></thead><tbody>
+{% for f in r.fields %}<tr>
+<td>{{ f.label }}{% if f.required %} <span class="small muted">(needed)</span>{% endif %}</td>
+<td class="num">{% if f.pct is none %}<span class="muted">n/a</span>{% else %}<span class="badge {{ 'st-resolved' if f.status == 'ok' else ('sev-critical' if f.status == 'missing' and f.required else 'sev-warning') }}">{{ f.pct }} %</span>{% endif %}</td>
+<td class="small">{{ f.needed }}</td></tr>{% endfor %}
+</tbody></table>
+{% if r.missing_required %}<p class="small">If the report carries one of these under a vendor code, map it in the list on the right. Look for an item with a similar name and unit, check the example value, then choose “Map to”.</p>{% endif %}
+</div>
+<div class="card"><h2>Other items this scanner sends ({{ r.extras|length }})</h2>
+<p class="small muted">Kept with every exam and offered in custom charts under “Other report items”. Vendor items (not standard DICOM codes) come first.</p>
+<div style="max-height:620px;overflow:auto"><table><thead><tr><th>Item</th><th>Example</th><th class="num">In</th><th>Map to</th></tr></thead><tbody>
+{% for x in r.extras %}{% set al = aliases.get(x.key) %}<tr>
+<td><span class="small">{{ x.meaning or '—' }}</span><br><code class="small">{{ x.key }}</code> <span class="small muted">{{ x.level }}{% if x.vendor %} · vendor{% elif x.private %} · private header{% endif %}</span></td>
+<td class="small">{{ x.example or '—' }} {{ x.unit or '' }}</td>
+<td class="num small">{{ x.pct }} %</td>
+<td class="small">{% if al %}→ {{ target_label.get(al.target, al.target) }}
+<form method="post" action="/system/aliases/remove" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ x.key }}"><input type="hidden" name="back" value="/system/scanners/{{ r.device.id }}"><button class="link-btn secondary small">remove</button></form>
+{% elif not x.private %}<form method="post" action="/system/aliases" class="alias-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ x.key }}"><input type="hidden" name="meaning" value="{{ x.meaning or '' }}"><input type="hidden" name="back" value="/system/scanners/{{ r.device.id }}"><input type="hidden" name="reread" value="1">
+<select name="target" aria-label="Standard field for {{ x.key }}" required><option value="">Map to…</option>{% for code, label, unit, m in targets %}<option value="{{ code }}">{{ label }}{{ ' (' ~ unit ~ ')' if unit }}</option>{% endfor %}</select> <button class="secondary small">Save</button></form>{% else %}<span class="muted">chart only</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">This scanner sends nothing beyond the standard values.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="small muted">Saving a mapping re-reads this scanner's saved reports so past exams use it too.</p>
+</div></div>
+<div class="card"><h2>Exams with data problems</h2>
+{% if r.unit_msgs %}<p class="small"><strong>Unknown units:</strong> {% for m, n in r.unit_msgs %}{{ m }} ({{ n }}×){{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+<table><thead><tr><th>Exam</th><th>Problem</th></tr></thead><tbody>
+{% for st in flagged %}<tr><td style="white-space:nowrap"><a href="/studies/{{ st.id }}">{{ st.study_datetime.strftime('%Y-%m-%d %H:%M') }}</a><br><span class="small muted">{{ st.study_description or '' }}</span></td>
+<td class="small">{% for i in st.data_issues[:4] %}{{ i.msg }}<br>{% endfor %}{% if st.data_issues|length > 4 %}<span class="muted">and {{ st.data_issues|length - 4 }} more</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="2" class="muted">None. Values look plausible.</td></tr>{% endfor %}
+</tbody></table>
+<p class="small muted">Values are never changed or dropped: a flagged value is stored as received and still checked by the alert rules.</p></div>
+<form method="post" action="/system/reparse"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device_id" value="{{ r.device.id }}"><input type="hidden" name="back" value="/system/scanners/{{ r.device.id }}"><button class="secondary" {{ 'disabled' if status.running }}>Re-read this unit's saved reports</button></form>
+{% endblock %}

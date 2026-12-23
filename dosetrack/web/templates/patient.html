@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import alert_table, study_table %}
+{% block title %}{{ p.name or p.patient_id }}{% endblock %}
+{% block content %}
+<h1>{{ p.name or 'Unknown name' }} <span class="muted small">ID {{ p.patient_id }} · {{ p.sex or '—' }} · born {{ p.birth_date or '—' }}</span></h1>
+{% set t = hist.totals %}
+<div class="grid g4">
+  {% if t.n_xa %}
+  <div class="card tile"><div class="label">Fluoro Ka,r, last 60 days</div><div class="value {{ 'over' if t.xa_kar_60 >= 5 }}">{{ t.xa_kar_60|fmt }} Gy</div><div class="sub">NCRP 168 look-back window</div></div>
+  <div class="card tile"><div class="label">Fluoro Ka,r, last 12 months</div><div class="value {{ 'over' if t.xa_kar_365 >= 15 }}">{{ t.xa_kar_365|fmt }} Gy</div><div class="sub">KAP {{ t.xa_kap_365|fmt }} Gy·cm² · {{ t.n_xa }} procedures total</div></div>
+  {% endif %}{% if t.n_ct %}
+  <div class="card tile"><div class="label">CT est. effective dose, 12 months</div><div class="value">{{ t.ct_e_365|fmt }} mSv</div><div class="sub">DLP {{ t.ct_dlp_365|fmt }} mGy·cm</div></div>
+  <div class="card tile"><div class="label">CT est. effective dose, all time</div><div class="value">{{ t.ct_e_all|fmt }} mSv</div><div class="sub">{{ t.n_ct }} CT exams on record</div></div>
+  {% endif %}
+</div>
+
+<div class="grid g2">
+  {% if hist.xa %}
+  <div class="card"><h2>Fluoroscopy Ka,r per procedure and trailing 12-month total</h2><div class="chart-box"><canvas id="xa"></canvas></div></div>
+  {% endif %}
+  {% if hist.ct %}
+  <div class="card"><h2>CT estimated effective dose per exam and trailing 12-month total</h2><div class="chart-box"><canvas id="ct"></canvas></div></div>
+  {% endif %}
+</div>
+
+{% if alerts %}<div class="card"><h2>Alerts</h2>{{ alert_table(alerts, show_patient=False) }}</div>{% endif %}
+<div class="card"><h2>Dose history</h2>{{ study_table(studies, show_patient=False) }}</div>
+
+<script>
+(function () {
+  const h = {{ hist|tojson }};
+  const c = dtColors();
+  function draw(id, rows, unit, color, yTitle) {
+    if (!rows.length || !document.getElementById(id)) return;
+    dtChart(id, { type: 'bar', data: { labels: rows.map(r => r.date), datasets: [
+        Object.assign({ type: 'bar', label: 'Per study (' + unit + ')', data: rows.map(r => r.value), order: 2 }, dtBar(color)),
+        { type: 'line', label: 'Trailing 12-month total (' + unit + ')', data: rows.map(r => r.rolling), borderColor: c.text2, backgroundColor: c.text2, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, stepped: false, order: 1 } ] },
+      options: { scales: { x: { grid: { display: false }, title: { display: true, text: 'Study date' } }, y: { beginAtZero: true, title: { display: true, text: yTitle } } },
+        plugins: { tooltip: { callbacks: { afterTitle: (items) => rows[items[0].dataIndex].label, footer: () => 'Click to open the study' } } },
+        onClick: (e, els) => { if (els.length) location.href = '/studies/' + rows[els[0].index].id; } } });
+  }
+  draw('xa', h.xa, 'Gy', c.s2, 'Reference point air kerma, Ka,r (Gy)');
+  draw('ct', h.ct, 'mSv', c.s1, 'Effective dose (mSv)');
+})();
+</script>
+{% endblock %}

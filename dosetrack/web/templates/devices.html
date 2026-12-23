@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Devices{% endblock %}
+{% block content %}
+<h1>Devices</h1>
+<p class="small"><a href="/surveys"><strong>Physics surveys</strong></a>: displayed vs measured Ka,r, KAP and CTDIvol, correction factors, drift and overdue flags.</p>
+<p class="muted">Devices are registered automatically from the first dose report they send. Set a friendly name, and correct the category if a radiography room was detected as fluoroscopy or the reverse. For fluoroscopy units, enter the Ka,r and KAP calibration factors (measured ÷ displayed) from the annual physics test: skin dose maps use them.</p>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Category</th><th>Name</th><th>Manufacturer / model</th><th>Serial</th><th>Station</th><th>Institution</th><th class="num">Studies</th><th>Last study</th>{% if has_role(user, 'physicist') %}<th>Edit</th>{% endif %}</tr></thead>
+  <tbody>
+  {% for d, n, last in rows %}
+  <tr>
+    <td>{{ mod(d.category) }}</td><td><strong>{{ d.label }}</strong>{% if d.department %}<div class="muted small">{{ d.department }}</div>{% endif %}</td>
+    <td>{{ d.manufacturer or '' }} {{ d.model or '' }}</td><td>{{ d.serial_number or '—' }}</td><td>{{ d.station_name or '—' }}</td><td>{{ d.institution or '—' }}</td>
+    <td class="num"><a href="/studies?device={{ d.id }}">{{ n }}</a></td><td>{{ last.strftime('%Y-%m-%d') if last }}</td>
+    {% if has_role(user, 'physicist') %}
+    <td><form method="post" action="/devices/{{ d.id }}" style="display:flex;gap:4px;flex-wrap:wrap">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input name="display_name" value="{{ d.display_name or '' }}" placeholder="Display name" size="12">
+      <input name="department" value="{{ d.department or '' }}" placeholder="Department" size="10">
+      <select name="category">{% for c in ['XA','CT','DX'] %}<option {{ 'selected' if d.category == c }}>{{ c }}</option>{% endfor %}</select>
+      {% if d.category == 'XA' %}
+      <input name="kar_correction" value="{{ d.kar_correction or '' }}" placeholder="Ka,r factor" size="7" title="Measured ÷ displayed Ka,r from the annual physics test (0.5–1.5)">
+      <input name="kap_correction" value="{{ d.kap_correction or '' }}" placeholder="KAP factor" size="7" title="Measured ÷ displayed KAP (0.5–1.5)">
+      <input name="calibration_date" type="date" value="{{ d.calibration_date or '' }}" title="Date of the calibration measurement">
+      {% endif %}
+      <button class="secondary">Save</button></form></td>
+    {% endif %}
+  </tr>
+  {% else %}<tr><td colspan="9" class="muted">No devices yet — they appear when the first report arrives.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

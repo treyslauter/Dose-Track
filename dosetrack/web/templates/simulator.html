@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}CT dose simulator{% endblock %}
+{% block content %}
+<h1>CT quality</h1>
+{% include "_quality_tabs.html" %}
+{% set b, s, ch = res.baseline, res.scenario, res.changes %}
+<div class="sim-grid">
+<div class="card">
+  <h2>What if…</h2>
+  <p class="small muted">Starting from {{ base.source }}{% if study %} (<a href="/studies/{{ study.id }}">open exam</a>){% endif %}.</p>
+  <form method="get" id="simform" class="form-grid" style="grid-template-columns: 150px 1fr">
+    {% if study %}<input type="hidden" name="study" value="{{ study.id }}">{% else %}<input type="hidden" name="base_region" value="{{ base.region }}">{% endif %}
+    <label>Scan region</label><select name="region">{% for k, r in sim.REGIONS.items() %}<option value="{{ k }}" {{ 'selected' if sc.region == k }}>{{ r[0] }}</option>{% endfor %}</select>
+    <label>kVp</label><select name="kvp">{% for k in sim.KVPS %}<option value="{{ k }}" {{ 'selected' if sc.kvp|int == k }}>{{ k }}</option>{% endfor %}{% if sc.kvp|int not in sim.KVPS %}<option selected>{{ sc.kvp|int }}</option>{% endif %}</select>
+    <label>mAs (% of start)</label><input type="number" name="mas_pct" min="10" max="400" step="5" value="{{ sc.mas_pct|int }}">
+    <label>Tube current modulation</label><select name="tcm">{% for k in sim.TCM %}<option value="{{ k }}" {{ 'selected' if sc.tcm == k }}>{{ k }}</option>{% endfor %}</select>
+    <label>Scan length (cm)</label><input type="number" name="length_cm" min="2" max="200" step="1" value="{{ sc.length_cm|round(1) }}">
+    <label>Patient diameter (cm)</label><input type="number" name="diameter_cm" min="8" max="60" step="0.5" value="{{ sc.diameter_cm }}">
+    <label>Age</label><input type="number" name="age" min="0" max="110" value="{{ sc.age|int }}">
+    <label>Sex</label><select name="sex"><option value="F" {{ 'selected' if sc.sex == 'F' }}>Female</option><option value="M" {{ 'selected' if sc.sex == 'M' }}>Male</option></select>
+    <label>CMS1074 category</label><select name="cms_category">{% for code, name in cms_choices %}<option value="{{ code }}" {{ 'selected' if sc.cms_category == code }}>{{ name }}</option>{% endfor %}</select>
+    <span></span><span><button type="submit">Calculate</button> <a class="btn secondary" href="/simulator{{ '?study=' ~ study.id if study else '' }}">Reset</a></span>
+  </form>
+  {% if not study %}<p class="small muted">To start from a real exam, open a CT study and choose <em>Simulate changes</em>.</p>{% endif %}
+</div>
+<div>
+<div class="card">
+  <h2>Result</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th></th><th class="num">Start</th><th class="num">What-if</th><th class="num">Change</th></tr></thead>
+    <tbody>
+    {% for key, label, unit in [('ctdivol_mgy', 'CTDIvol', 'mGy'), ('dlp_mgycm', 'DLP', 'mGy·cm'), ('ssde_mgy', 'SSDE', 'mGy'), ('e_icrp103_msv', 'Effective dose (organ doses, ICRP 103)', 'mSv'), ('e_dlp_msv', 'Effective dose (DLP × k)', 'mSv'), ('noise_hu', 'Image noise', 'HU')] %}
+      <tr><td>{{ label }} <span class="muted small">{{ unit }}</span></td><td class="num">{{ b[key]|fmt if b.get(key) is not none else '—' }}</td><td class="num"><strong>{{ s[key]|fmt if s.get(key) is not none else '—' }}</strong></td>
+        <td class="num {{ 'chg-up' if ch[key] and ch[key] > 0 else ('chg-down' if ch[key] and ch[key] < 0 else '') }}">{{ ('+' if ch[key] > 0 else '') ~ ch[key] ~ ' %' if ch[key] is not none else '' }}</td></tr>
+    {% endfor %}
+      <tr><td>CMS1074 size-adjusted DLP</td><td class="num">{{ b.cms_sadlp|fmt if b.cms_sadlp is not none else '—' }}</td><td class="num"><strong>{{ s.cms_sadlp|fmt if s.cms_sadlp is not none else '—' }}</strong></td><td></td></tr>
+      <tr><td>CMS1074 result</td>{% for r in (b, s) %}<td class="num">{% if r.cms_status %}<span class="badge {{ 'sev-critical' if r.cms_status == 'fail' else ('st-resolved' if r.cms_status == 'pass' else 'st-acknowledged') }}">{{ {'pass':'in range','fail':'out of range'}.get(r.cms_status, r.cms_status) }}</span>{% if r.cms_reasons %}<div class="small muted">{{ r.cms_reasons|join(', ') }}</div>{% endif %}{% else %}—{% endif %}</td>{% endfor %}<td></td></tr>
+    </tbody>
+  </table></div>
+  {% if b.noise_hu is none %}<p class="small muted">No measured noise for the starting point, so noise isn't predicted.</p>{% endif %}
+  {% for n in base.notes %}<p class="small muted">{{ n }}</p>{% endfor %}
+</div>
+<div class="card">
+  <h2>Organ doses <span class="muted small">highest 8, mGy</span></h2>
+  <table><thead><tr><th>Organ</th><th class="num">Start</th><th class="num">What-if</th></tr></thead>
+  <tbody>{% for k, v in (s.organs.items()|list)[:8] %}<tr><td>{{ organ_labels.get(k, k) }}</td><td class="num">{{ b.organs.get(k)|fmt if b.organs.get(k) is not none else '—' }}</td><td class="num">{{ v|fmt }}</td></tr>{% else %}<tr><td colspan="3" class="muted">Not available for this scan.</td></tr>{% endfor %}</tbody></table>
+</div>
+<details class="card small"><summary>How this is calculated</summary>
+  <ul>
+    <li>CTDIvol scales with mAs and with (kVp ÷ start kVp)<sup>2.6</sup> at fixed mAs.</li>
+    <li>Tube current modulation raises CTDIvol by e<sup>b·Δd</sup> for a larger patient: b = 0.05 (weak), 0.08 (average), 0.12 (strong) per cm; keeping noise constant would need about 0.19.</li>
+    <li>Noise ∝ e<sup>μd/2</sup> ÷ √CTDIvol, μ = 0.19·(120 ÷ kVp)<sup>0.2</sup> per cm. Iodine contrast gains at low kVp aren't modelled.</li>
+    <li>SSDE with AAPM 204/220/293 factors; organ doses from the ICRP reference-phantom coefficients per SSDE (they assume the standard range for the region, so scan length changes DLP and DLP × k but not organ doses); CMS1074 with the current category parameters' defaults.</li>
+    <li>These are planning estimates. Confirm any protocol change on the scanner with a phantom before clinical use.</li>
+  </ul>
+</details>
+</div>
+</div>
+<script>
+document.getElementById('simform').addEventListener('change', function () { this.requestSubmit(); });
+</script>
+{% endblock %}

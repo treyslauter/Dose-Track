@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Organ dose method{% endblock %}
+{% block content %}
+<h1>CT organ dose method</h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<p class="muted">DoseTrack calculates all three methods for every CT study and shows them side by side on the study page. The default chosen here is the one used for the headline organ doses, effective dose, letters and exports. A physicist can override it for a single study. When the chosen method doesn't cover a study (for example Turner for a chest CT), the ICRP reference method is used and the study page says why.</p>
+
+<form method="post" action="/settings/organ-dose">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid g3">
+{% for key, m in methods.items() %}
+  <label class="card" style="cursor:{{ 'pointer' if has_role(user, 'physicist') else 'default' }};border:2px solid {{ 'var(--series-1)' if key == current else 'transparent' }}">
+    <h2 style="margin-top:0"><input type="radio" name="method" value="{{ key }}" {{ 'checked' if key == current }} {{ '' if has_role(user, 'physicist') else 'disabled' }}> {{ m.label }}</h2>
+    <p class="small"><strong>Covers:</strong> {{ m.scope }}</p>
+    <p class="small"><strong>Uncertainty:</strong> {{ m.uncertainty }}</p>
+    <p class="small muted">{{ m.source }} <a href="{{ m.url }}" target="_blank" rel="noopener">PMC</a>{% if m.url2 %} · <a href="{{ m.url2 }}" target="_blank" rel="noopener">PMC (children)</a>{% endif %}</p>
+  </label>
+{% endfor %}
+</div>
+{% if has_role(user, 'physicist') %}
+<p><label class="small"><input type="checkbox" name="recalc" value="1" checked> Recalculate stored CT studies with the new default (runs in the background)</label></p>
+<button>Save default method</button>
+{% else %}<p class="muted small">Only physicists can change the default.</p>{% endif %}
+</form>
+<p class="small muted" style="margin-top:12px">{% if row and row.updated_by %}Last changed by {{ row.updated_by }} on {{ row.updated_at.strftime('%Y-%m-%d %H:%M') }}. {% endif %}{{ overrides }} studies have their own override. {% if running %}Recalculation running…{% elif last %}{{ last }}.{% endif %}</p>
+
+<div class="card"><h2>How they compare</h2>
+<ul class="small">
+  <li>All three are Monte Carlo organ dose coefficients normalised to CTDIvol, with fixed tube current. AAPM Report 246 (2019) notes that organ dose estimates from different methods can differ by up to 50 %, that simplifying tube current modulation adds about 20 %, and that organs at the edge of the scan are the least certain (10-33 % from organ position alone).</li>
+  <li><strong>ICRP reference phantoms (Lee 2011)</strong> is the only one that covers every exam and every ICRP 103 organ, and the only one that uses the patient's own scan range from the localizer. Size enters through SSDE.</li>
+  <li><strong>Turner 2011</strong> is the best-validated size correction for the 7 abdominal organs that are fully in an abdominal scan (four scanners from four manufacturers). It says nothing about other organs.</li>
+  <li><strong>Duke XCAT</strong> uses 58 adult and 42 paediatric patient-based models, so it captures how organ dose changes with body habitus better than one reference phantom. Its adult tables are printed with two decimals (adds up to about ±15 % at 30 cm), and the adult abdomen-pelvis fits are only in a non-public supplement.</li>
+  <li>For the 7 fully irradiated abdominal organs in an adult of about 30 cm, Turner and the Duke abdomen fits agree within about 30 % (checked in the test suite against the ±50 % range in AAPM Report 246). The ICRP method often reads lower for upper-abdominal organs on an abdomen-pelvis exam, partly because the reference abdomen-pelvis range in Lee 2011 does not include the whole liver; with the patient's own scan range from the localizer (v0.8) that difference shrinks. Large differences between methods on a study are a reason to look at the scan range.</li>
+</ul></div>
+{% endblock %}

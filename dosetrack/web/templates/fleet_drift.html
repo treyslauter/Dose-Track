@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Fleet: drift signals{% endblock %}
+{% block content %}
+<h1>Fleet</h1>
+{% include "_fleet_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h2>Drift signals</h2>
+  <form class="filters" method="get">
+    <select name="status" aria-label="Status">{% for k, l in [('open', 'Open'), ('acknowledged', 'Acknowledged'), ('resolved', 'Resolved'), ('all', 'All')] %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ l }}</option>{% endfor %}</select>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  {% if has_role(user, 'physicist') %}<form method="post" class="inline-form" style="margin-bottom:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" name="action" value="scan" class="secondary">Run drift check now</button><span class="small muted">&nbsp;It also runs automatically once a day and sends new signals to the alert e-mail / webhook.</span></form>{% endif %}
+  <p class="small muted">Each signal is one scanner and standard protocol whose weekly median CTDIvol (raw or at reference size) or image noise moved outside its usual range. Check whether a protocol was edited, a tube or detector was replaced, or the patient mix changed, then log what you did in the change log.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Week of</th><th>Scanner</th><th>Protocol</th><th>Metric</th><th class="num">Value</th><th class="num">Usual</th><th>Rule</th><th>Status</th>{% if has_role(user, 'physicist') %}<th>Action</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for s in sigs %}{% set m = metrics[s.metric] %}
+      <tr><td><a href="/fleet/chart?device={{ s.device_id }}&sp={{ s.standard_protocol_id }}&metric={{ s.metric }}">{{ s.week_start }}</a></td><td>{{ s.device.label }}</td><td>{{ s.standard_protocol.name }}</td><td>{{ m.label }}</td>
+        <td class="num {{ 'leap-bad' if s.direction == 'up' else 'iq-low' }}">{{ '▲' if s.direction == 'up' else '▼' }} {{ s.value|fmt }} {{ m.unit }}</td><td class="num">{{ s.center|fmt }}</td><td class="small">{{ rules[s.rule] }}</td>
+        <td><span class="badge {{ 'sev-critical' if s.status == 'open' else ('st-resolved' if s.status == 'resolved' else 'st-acknowledged') }}">{{ s.status }}</span>{% if s.note %}<div class="small muted" style="white-space:pre-line">{{ s.note }}</div>{% endif %}</td>
+        {% if has_role(user, 'physicist') %}<td><form method="post" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}"><input type="hidden" name="back" value="/fleet/drift?status={{ status }}">
+          <input name="note" placeholder="note" style="width:9em" aria-label="Note">
+          {% if s.status != 'acknowledged' %}<button name="status" value="acknowledged" class="secondary">Acknowledge</button>{% endif %}
+          {% if s.status != 'resolved' %}<button name="status" value="resolved" class="secondary">Resolve</button>{% endif %}
+        </form></td>{% endif %}</tr>
+    {% else %}<tr><td colspan="9" class="muted">No signals.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

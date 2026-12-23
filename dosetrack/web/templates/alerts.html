@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import alert_table %}
+{% block title %}Alerts{% endblock %}
+{% block content %}
+<h1>Alerts <span class="muted small">{{ rows|length }} shown{% if f.grouped and not f.rule %} · related alerts on the same patient within 24 h are grouped{% endif %}</span></h1>
+{% if has_role(user, 'physicist') %}<p class="small"><a href="/alerts/fatigue">Alert load and rule tuning →</a></p>{% endif %}
+{% if f.rule %}<p class="small">Rule: <strong>{{ rule_name }}</strong> · <a href="/alerts">clear</a></p>{% endif %}
+<form class="filters" method="get">
+  <label>Status<select name="status"><option value="">All</option>{% for s in ['open','acknowledged','resolved'] %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Severity<select name="severity"><option value="">All</option>{% for s in ['critical','warning','notice'] %}<option {{ 'selected' if f.severity == s }}>{{ s }}</option>{% endfor %}</select></label>
+  <label>Tech reason<select name="reason"><option value="">All</option><option value="none" {{ 'selected' if f.reason == 'none' }}>No reason yet</option><option value="given" {{ 'selected' if f.reason == 'given' }}>Reason given</option><option value="action" {{ 'selected' if f.reason == 'action' }}>Needs physicist (equipment, wrong protocol, other)</option></select></label>
+  <label>For<select name="for_role"><option value="">Everyone</option>{% for k, l in roles.items() %}<option value="{{ k }}" {{ 'selected' if f.for_role == k }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>Snoozed<select name="snoozed"><option value="">Hide snoozed</option><option value="only" {{ 'selected' if f.snoozed == 'only' }}>Only snoozed</option><option value="all" {{ 'selected' if f.snoozed == 'all' }}>Show all</option></select></label>
+  <label>Outcome<select name="outcome"><option value="">Any</option>{% for k, l in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if f.outcome == k }}>{{ l }}</option>{% endfor %}</select></label>
+  <input type="hidden" name="rule" value="{{ f.rule }}"><input type="hidden" name="date_from" value="{{ f.date_from }}"><input type="hidden" name="date_to" value="{{ f.date_to }}">
+  <label><span>&nbsp;</span><span><input type="checkbox" name="grouped" value="1" {{ 'checked' if f.grouped }}> Group related</span></label>
+  <label><span>&nbsp;</span><span><input type="checkbox" name="followup" value="1" {{ 'checked' if f.followup }}> Follow-up outstanding</span></label>
+  <button type="submit">Filter</button>
+</form>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+{% if has_role(user, 'physicist') and explained %}
+<form method="post" action="/alerts-ack-explained" class="card" style="display:flex;gap:10px;align-items:center">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <span><strong>{{ explained }}</strong> open warning/notice alert(s) have a routine technologist reason (large patient, repeat, extended range, radiologist request). Critical alerts, alerts needing patient follow-up and reasons that need a physicist stay open.</span>
+  <button>Acknowledge these</button>
+</form>
+{% endif %}
+<div class="card">{{ alert_table(rows, reasons=reasons, groups=groups) }}</div>
+{% endblock %}

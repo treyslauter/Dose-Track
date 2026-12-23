@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Standard protocols{% endblock %}
+{% block content %}
+<h1>Standard protocols</h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<p class="muted">The exam names that scanner protocols are grouped under. The starting list follows common ACR Dose Index Registry / RadLex Playbook exam naming; rename, add codes, add your own exams, and set reference levels for DRL comparison.</p>
+{% if has_role(user, 'physicist') %}<p><a class="btn" href="/protocols/standard/new">New standard protocol</a> <a class="btn secondary" href="/protocols">Review protocol names</a></p>{% endif %}
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Mod</th><th>Standard protocol</th><th>Code</th><th>Matching features</th><th class="num">Scanner names</th><th class="num">Studies</th><th class="num">Reference level</th></tr></thead>
+  <tbody>{% for sp in stds %}<tr style="{{ 'opacity:.5' if not sp.active }}">
+    <td>{{ mod(sp.modality) }}</td>
+    <td>{% if has_role(user, 'physicist') %}<a href="/protocols/standard/{{ sp.id }}">{{ sp.name }}</a>{% else %}{{ sp.name }}{% endif %}</td>
+    <td>{{ sp.code or '—' }}</td>
+    <td class="small muted">{{ (sp.regions or [])|join(' ') }} {{ sp.contrast or '' }} {{ (sp.tags or [])|join(' ') }}</td>
+    <td class="num">{{ maps.get(sp.id, 0) }}</td>
+    <td class="num"><a href="/studies?protocol={{ sp.id }}">{{ studies.get(sp.id, 0) }}</a></td>
+    <td class="num small">{% if sp.drl_ctdivol_mgy %}CTDIvol {{ sp.drl_ctdivol_mgy|fmt }} mGy {% endif %}{% if sp.drl_dlp_mgycm %}DLP {{ sp.drl_dlp_mgycm|fmt }} {% endif %}{% if sp.drl_kar_gy %}Ka,r {{ sp.drl_kar_gy|fmt }} Gy {% endif %}{% if sp.drl_kap_gycm2 %}KAP {{ sp.drl_kap_gycm2|fmt }} Gy·cm²{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

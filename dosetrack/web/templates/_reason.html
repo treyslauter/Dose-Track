@@ -1,0 +1,14 @@
+{# v0.14: one-tap reasons. The most likely reasons for this exam come first; one tap saves. "Other" needs a note. #}
+{% macro reason_form(a, reasons, next='') %}
+{% set order = reason_order(a, user.username if user else None) %}
+<form method="post" action="/alerts/{{ a.id }}/reason" class="onetap" data-alert="{{ a.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  {% for k, sc in order %}
+    <button name="reason_code" value="{{ k }}" type="submit" title="{{ reasons[k] }}{% if loop.index <= 9 %} (key {{ loop.index }}){% endif %}"
+      class="chip{{ ' sel' if a.reason_code == k }}{{ ' top' if loop.index <= 3 and sc > 0 and not a.reason_code }}{{ ' other' if k == 'other' }}">{% if loop.index <= 9 %}<kbd>{{ loop.index }}</kbd> {% endif %}{{ reason_short.get(k, reasons[k]) }}</button>
+  {% endfor %}
+  <input name="reason_text" value="{{ a.reason_text or '' }}" placeholder="Note (needed for Other)" size="16" aria-label="Note">
+</form>
+{% endmacro %}
+{% macro reason_badge(a, reasons) %}{% if a.reason_code %}<span class="small">{{ reasons.get(a.reason_code, a.reason_code) }}{% if a.reason_text %}: {{ a.reason_text }}{% endif %}</span><div class="muted small">{{ a.reason_by }} {{ a.reason_at.strftime('%m-%d %H:%M') if a.reason_at }}</div>{% else %}<span class="muted small">none yet</span>{% endif %}{% endmacro %}

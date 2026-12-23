@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ 'New standard protocol' if sid == 'new' else sp.name }}{% endblock %}
+{% block content %}
+<h1>{{ 'New standard protocol' if sid == 'new' else sp.name }}</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <label>Name</label><input name="name" value="{{ sp.name or '' }}" required>
+    <label>Modality</label><select name="modality"><option value="CT" {{ 'selected' if sp.modality == 'CT' }}>CT</option><option value="XA" {{ 'selected' if sp.modality == 'XA' }}>Fluoro / IR</option></select>
+    <label>Code (optional)</label><input name="code" value="{{ sp.code or '' }}" placeholder="RadLex Playbook RPID, ACR DIR or local code">
+    <label>RadLex Playbook ID</label><input name="radlex_rpid" value="{{ sp.radlex_rpid or '' }}" placeholder="e.g. RPID16 (used in the ACR DIR export)">
+    <label>Registry group</label><select name="registry_group">{% for k, l in [('', 'None'), ('head', 'Leapfrog / NQF 2820: routine head'), ('abdomen_pelvis', 'Leapfrog / NQF 2820: routine abdomen/pelvis')] %}<option value="{{ k }}" {{ 'selected' if (sp.registry_group or '') == k }}>{{ l }}</option>{% endfor %}</select>
+    <label>CMS1074 CT category</label><select name="cms_category"><option value="">— not in the measure —</option>{% for code, name in cms_choices %}<option value="{{ code }}" {{ 'selected' if sp.cms_category == code }}>{{ name }}</option>{% endfor %}</select>
+    <label>Image noise reference (HU, 3 mm)</label><input type="number" step="0.1" min="1" max="200" name="noise_ref_hu" value="{{ sp.noise_ref_hu or '' }}" placeholder="target global noise">
+    <label>Noise reference source</label><input name="noise_ref_source" value="{{ sp.noise_ref_source or '' }}" maxlength="255" placeholder="e.g. agreed with neuroradiology, 2026-12">
+    <label>Active</label><span><input type="checkbox" name="active" value="1" {{ 'checked' if sp.active }}></span>
+    <label>Expected-high exam</label><span><input type="checkbox" name="expected_high" value="1" {{ 'checked' if sp.expected_high }}> <span class="small muted">perfusion, cardiac CTA, TIPS, CTO PCI…: generic technique alerts compare with this exam's own reference level × the factor below (never below the generic limit). Skin dose, Ka,r, summed CTDIvol and cumulative limits are never relaxed.</span></span>
+    <label>Alert at × reference level</label><input type="number" step="0.1" min="1" max="10" name="expected_factor" value="{{ sp.expected_factor or '' }}" placeholder="2.0">
+    <div class="full muted small">Matching features: what a scanner's name must mention to be matched here automatically.</div>
+    <label>Body regions</label><span>{% for r in regions %}<label style="display:inline-block;margin-right:10px"><input type="checkbox" name="regions" value="{{ r }}" {{ 'checked' if r in (sp.regions or []) }}> {{ r|lower }}</label>{% endfor %}</span>
+    <label>Contrast</label><select name="contrast">{% for k, l in [('', 'Not part of the definition'), ('without','Without'), ('with','With'), ('with_without','Without and with')] %}<option value="{{ k }}" {{ 'selected' if (sp.contrast or '') == k }}>{{ l }}</option>{% endfor %}</select>
+    <label>Exam type</label><span>{% for t in tags %}<label style="display:inline-block;margin-right:10px"><input type="checkbox" name="tags" value="{{ t }}" {{ 'checked' if t in (sp.tags or []) }}> {{ t|lower }}</label>{% endfor %}</span>
+    <label>Always map these names (one per line)</label><textarea name="synonyms">{{ (sp.synonyms or [])|join('\n') }}</textarea>
+    <div class="full muted small">Reference levels: the 75th percentile is compared with these on the analytics page.</div>
+    <label>CTDIvol (mGy)</label><input name="drl_ctdivol_mgy" type="number" step="any" value="{{ sp.drl_ctdivol_mgy if sp.drl_ctdivol_mgy is not none else '' }}">
+    <label>DLP (mGy·cm)</label><input name="drl_dlp_mgycm" type="number" step="any" value="{{ sp.drl_dlp_mgycm if sp.drl_dlp_mgycm is not none else '' }}">
+    <label>Ka,r (Gy)</label><input name="drl_kar_gy" type="number" step="any" value="{{ sp.drl_kar_gy if sp.drl_kar_gy is not none else '' }}">
+    <label>KAP (Gy·cm²)</label><input name="drl_kap_gycm2" type="number" step="any" value="{{ sp.drl_kap_gycm2 if sp.drl_kap_gycm2 is not none else '' }}">
+    <label>Source of reference levels</label><input name="drl_source" value="{{ sp.drl_source or '' }}" placeholder="e.g. ACR DIR 2025 national median, local DRL 2026">
+  </div>
+  <p style="margin-top:16px"><button type="submit">Save</button> <a class="btn secondary" href="/protocols/standard">Cancel</a></p>
+</form>
+{% if variants %}
+<div class="card"><h2>Scanner names grouped here</h2><table><thead><tr><th>Name</th><th>Scanners</th><th class="num">Studies</th><th>Status</th></tr></thead><tbody>
+{% for m in variants %}<tr><td>{{ (m.variants or [m.normalized])|join(' · ') }}</td><td class="small">{{ (m.devices or [])|join(', ') }}</td><td class="num">{{ m.study_count }}</td><td>{{ m.status }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

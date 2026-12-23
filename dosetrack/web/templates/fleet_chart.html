@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Drift chart{% endblock %}
+{% block content %}
+<h1>{{ std.name }} <span class="muted">on {{ dev.label }}</span></h1>
+{% include "_fleet_tabs.html" %}
+<div class="card">
+  <form class="filters" method="get">
+    <input type="hidden" name="device" value="{{ dev.id }}"><input type="hidden" name="sp" value="{{ std.id }}">
+    <select name="metric" aria-label="Metric">{% for k, m in metrics.items() %}<option value="{{ k }}" {{ 'selected' if metric == k }}>{{ m.label }}</option>{% endfor %}</select>
+    <select name="weeks" aria-label="Period">{% for w, l in [(26, '26 weeks'), (52, '52 weeks'), (104, '2 years')] %}<option value="{{ w }}" {{ 'selected' if weeks == w }}>{{ l }}</option>{% endfor %}</select>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  <h2>{{ data.metric.label }}: weekly median</h2>
+  {% if cc %}
+    <p class="small muted">Individuals control chart. Centre line {{ cc.centre|fmt }} {{ data.metric.unit }} and limits (±3σ, σ = {{ cc.sigma|fmt }}) from the first {{ cc.baseline_weeks }} weeks shown. Red points break a rule: one week beyond 3σ, 2 of 3 weeks beyond 2σ, or 8 weeks in a row on one side. Dashed vertical lines are logged protocol changes. Weeks with fewer than 3 exams are left out.</p>
+    <div class="chart-box"><canvas id="spc" role="img" aria-label="Control chart of {{ data.metric.label }}"></canvas></div>
+  {% else %}
+    <p class="muted">Not enough weeks with at least 3 exams yet (needs 7) to draw control limits.</p>
+  {% endif %}
+  <details class="small"><summary>Weekly values</summary><div class="table-wrap"><table class="small">
+    <thead><tr><th>Week of</th><th class="num">Exams</th><th class="num">Median ({{ data.metric.unit }})</th><th>Signal</th></tr></thead>
+    <tbody>{% for p in (cc.points if cc else data.series)|reverse %}<tr><td>{{ p.week }}</td><td class="num">{{ p.n }}</td><td class="num">{{ p.median|fmt }}</td><td>{% for r in p.rules or [] %}<span class="badge sev-critical">{{ rules[r] }}</span> {% endfor %}</td></tr>{% endfor %}</tbody>
+  </table></div></details>
+</div>
+
+<div class="grid g2">
+<div class="card">
+  <h2>Signals for this scanner and protocol</h2>
+  {% for s in signals %}
+    <div class="small" style="margin-bottom:10px"><span class="badge {{ 'sev-critical' if s.status == 'open' else 'st-acknowledged' }}">{{ s.status }}</span> week of {{ s.week_start }} · {{ metrics[s.metric].label }} {{ 'rose' if s.direction == 'up' else 'fell' }} to {{ s.value|fmt }} (usual {{ s.center|fmt }}) · {{ rules[s.rule] }}{% if s.note %}<div class="muted" style="white-space:pre-line">{{ s.note }}</div>{% endif %}</div>
+  {% else %}<p class="muted small">None.</p>{% endfor %}
+</div>
+<div class="card">
+  <h2>Log a protocol change or corrective action</h2>
+  {% if has_role(user, 'physicist') %}
+  <form method="post" action="/library/changes" class="form-grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device_id" value="{{ dev.id }}"><input type="hidden" name="standard_protocol_id" value="{{ std.id }}">
+    <input type="hidden" name="back" value="/fleet/chart?device={{ dev.id }}&sp={{ std.id }}&metric={{ metric }}">
+    <label>Date</label><input type="date" name="changed_on" value="{{ today }}">
+    <label>Kind</label><select name="kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select>
+    <label>What changed</label><textarea name="description" required placeholder="e.g. Reference mAs 210 → 180, noise index 11 → 12"></textarea>
+    <label>Why</label><input name="reason" placeholder="e.g. drift signal, fleet harmonisation">
+    <label>Expected effect</label><input name="expected_effect" placeholder="e.g. CTDIvol −15 %, noise +7 %">
+    <label>Status</label><select name="status"><option value="done">Done</option><option value="planned">Planned</option><option value="verified">Verified</option></select>
+    {% set open_sig = signals|selectattr('status', 'equalto', 'open')|list %}
+    {% if open_sig %}<label>Answers signal</label><select name="signal_id"><option value="">—</option>{% for s in open_sig %}<option value="{{ s.id }}">week of {{ s.week_start }}: {{ rules[s.rule] }}</option>{% endfor %}</select>{% endif %}
+    <span></span><button type="submit">Log change</button>
+  </form>
+  {% else %}<p class="muted small">Physicists can log changes.</p>{% endif %}
+</div>
+</div>
+{% if cc %}
+<script>
+(function () {
+  const d = {{ js|tojson }};
+  const c = dtColors();
+  const flat = v => d.labels.map(() => v);
+  const chart = dtChart('spc', { type: 'line', data: { labels: d.labels, datasets: [
+      { label: 'Weekly median', data: d.values, borderColor: c.s1, backgroundColor: c.s1, borderWidth: 2, tension: 0,
+        pointRadius: d.flags.map(f => f ? 6 : 4), pointBackgroundColor: d.flags.map(f => f ? c.critical : c.s1),
+        pointBorderColor: c.surface, pointBorderWidth: 2 },
+      { label: 'Centre', data: flat(d.centre), borderColor: c.text2, borderWidth: 1, pointRadius: 0 },
+      { label: 'Control limits (±3σ)', data: flat(d.ucl), borderColor: c.text2, borderDash: [4, 4], borderWidth: 1, pointRadius: 0 },
+      { label: '_lcl', data: flat(d.lcl), borderColor: c.text2, borderDash: [4, 4], borderWidth: 1, pointRadius: 0 },
+    ] },
+    options: { onClick: (e, els) => { if (!els.length) return; const wk = d.labels[els[0].index], t = new Date(wk + 'T12:00:00'); t.setDate(t.getDate() + 6);
+        const end = [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-');
+        location.href = '/studies?' + new URLSearchParams({ device: {{ dev.id|tojson }}, protocol: {{ std.id|tojson }}, date_from: wk, date_to: end }); },
+      scales: { x: { title: { display: true, text: 'Week starting (date)' } }, y: { beginAtZero: false, title: { display: true, text: d.metric + ' (' + d.unit + ')' } } },
+      plugins: { legend: { labels: { filter: i => !i.text.startsWith('_'), usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { afterBody: items => { const i = items[0].dataIndex; const ch = d.changes.filter(x => x.week === d.labels[i]).map(x => x.text); return ['Exams: ' + d.n[i]].concat(ch, ['Click to list this week\'s exams']); } } } } },
+    plugins: [{ id: 'changes', afterDatasetsDraw(ch) { const x = ch.scales.x, y = ch.scales.y, ctx = ch.ctx;
+      d.changes.forEach(m => { const i = d.labels.indexOf(m.week); if (i < 0) return; const px = x.getPixelForValue(i);
+        ctx.save(); ctx.strokeStyle = c.warning; ctx.setLineDash([3, 3]); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, y.top); ctx.lineTo(px, y.bottom); ctx.stroke(); ctx.restore(); }); } }]
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

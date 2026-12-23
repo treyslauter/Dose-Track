@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev, mod, dose_cell %}
+{% from "_reason.html" import reason_form, reason_badge %}
+{% block title %}My scanners{% endblock %}
+{% block content %}
+<h1>My scanners today</h1>
+<p class="muted small"><a href="/scorecard">My week</a>: your weekly scorecard, for coaching. Only you and the physicists can see it.</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<details class="card"><summary><strong>Scanners:</strong>
+  {% if mine %}{% for d in devices if d.id in mine %}{{ d.label }}{{ ', ' if not loop.last }}{% endfor %}{% else %}all CT and fluoroscopy units{% endif %}
+  <span class="muted small">(change)</span></summary>
+  <form method="post" action="/tech/devices" style="margin-top:8px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for d in devices %}<label style="margin-right:12px"><input type="checkbox" name="device" value="{{ d.id }}" {{ 'checked' if d.id in mine }}> {{ mod(d.category) }} {{ d.label }}</label>{% endfor %}
+    <p><button class="secondary">Save my scanners</button> <span class="muted small">Leave all unticked to see every unit.</span></p>
+  </form>
+</details>
+
+<div class="card">
+  <h2>Alerts waiting for your reason <span class="muted small">{{ waiting|length }} in the last 7 days</span></h2>
+  <p class="muted small">You know why a dose was high better than anyone. A reason here saves the physicist a phone call, and routine reasons (large patient, repeat for motion) let the physicist close the alert in one step. <strong>One tap saves it</strong>: the most likely reasons for each exam are shown first. Keyboard: <kbd class="k">j</kbd>/<kbd class="k">k</kbd> choose the alert, <kbd class="k">1</kbd>–<kbd class="k">9</kbd> pick the reason. "Other" needs a short note.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Exam</th><th>Alert</th><th>Reason</th></tr></thead>
+    <tbody>
+    {% for a in waiting %}
+      <tr>
+        <td style="white-space:nowrap"><a href="/studies/{{ a.study.id }}">{{ a.study.study_datetime.strftime('%m-%d %H:%M') }}</a> {{ mod(a.study.modality) }}<div class="muted small">{{ a.study.device.label }} · {{ a.study.accession_number or '' }}</div></td>
+        <td>{{ sev(a.severity) }} <a href="/alerts/{{ a.id }}">{{ a.title }}</a><div class="muted small">{{ a.study.study_description or '' }}</div></td>
+        <td>{{ reason_form(a, reasons, '/tech') }}</td>
+      </tr>
+    {% else %}<tr><td colspan="3" class="muted">Nothing waiting. Thank you.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+{% set ct_rows = rows|selectattr('modality', 'equalto', 'CT')|list %}
+{% set measured = ct_rows|selectattr('centering')|list %}
+{% if measured %}{% set off = measured|select('centering_off')|list %}
+<div class="card small"><strong>Patient centring:</strong> {{ off|length }} of {{ measured|length }} measured CT exams in this period were 2 cm or more off isocentre.
+  Centring the patient at the scanner's isocentre keeps the bowtie filter and tube current modulation working as designed: 3 cm low adds 12–18 % surface dose, 6 cm adds 41–49 % (Li et al. 2007), and image noise rises too.</div>{% endif %}
+<div class="card">
+  <h2>Exams in the last {{ hours }} hours
+    <span class="small">{% for h in [12, 24, 72, 168] %}<a href="/tech?hours={{ h }}" class="{{ 'active' if h == hours }}" style="margin-left:6px">{{ h if h < 72 else (h // 24) ~ ' d' }}{{ ' h' if h < 72 }}</a>{% endfor %}</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Time</th><th>Exam</th><th>Scanner</th><th>Dose</th><th>Flags</th></tr></thead>
+    <tbody>
+    {% for s in rows %}
+      <tr>
+        <td style="white-space:nowrap"><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%m-%d %H:%M') }}</a></td>
+        <td>{{ mod(s.modality) }} {{ s.study_description or '—' }}<div class="muted small">{% if s.standard_protocol %}▸ {{ s.standard_protocol.name }} · {% endif %}{{ s.accession_number or '' }}</div></td>
+        <td>{{ s.device.label }}</td>
+        <td class="small">{{ dose_cell(s) }}{% if s.ssde_max_mgy %} · SSDE {{ s.ssde_max_mgy|fmt }} mGy{% endif %}{% if s.psd_gy %} · PSD≈{{ s.psd_gy|fmt }} Gy{% endif %}</td>
+        <td>{% for a in s.alerts %}{{ sev(a.severity) }}{% if a.reason_code %} <span class="muted small">reason given</span>{% endif %} {% else %}{% if not centering_flag(s) %}<span class="badge st-resolved">OK</span>{% endif %}{% endfor %}
+          {% set cf = centering_flag(s) %}{% if cf %} <span class="badge sev-{{ cf }}" title="Patient centre {{ centering_text(s) }}. Off-centre patients get more dose and noise (bowtie filter, tube current modulation).">off-centre</span><div class="muted small">{{ centering_text(s) }}</div>{% endif %}</td>
+      </tr>
+    {% else %}<tr><td colspan="5" class="muted">No exams in this period.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Before a fluoroscopy case</h2><p class="small">Check the patient's recent skin dose so the physician can plan beam angles.</p>
+    <form method="get" action="/tech/prior" style="display:flex;gap:6px"><input name="q" placeholder="MRN or name" required><button>Check prior dose</button></form></div>
+  <div class="card"><h2>Protocol reference</h2><p class="small">Standard protocols with their typical dose and noise reference levels.</p>
+    <a class="btn secondary" href="/protocols/standard">Open protocol reference</a></div>
+</div>
+{% endblock %}

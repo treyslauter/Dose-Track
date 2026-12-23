@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ 'New rule' if rid == 'new' else r.name }}{% endblock %}
+{% block content %}
+<h1>{{ 'New alert rule' if rid == 'new' else 'Edit: ' ~ r.name }}</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <label>Name</label><input name="name" value="{{ r.name or '' }}" required>
+    <label>Enabled</label><span><input type="checkbox" name="enabled" value="1" {{ 'checked' if r.enabled }}></span>
+    <label>Metric</label><select name="metric">{% for k, l in metrics %}<option value="{{ k }}" {{ 'selected' if r.metric == k }}>{{ l }}</option>{% endfor %}</select>
+    <label>Scope</label><select name="scope">
+      {% for k, l in [('event','Any single irradiation event / CT series'),('study','Study total'),('cumulative','Patient cumulative over a window')] %}<option value="{{ k }}" {{ 'selected' if r.scope == k }}>{{ l }}</option>{% endfor %}</select>
+    <label>Threshold (≥ for study/cumulative, &gt; for event)</label><input name="threshold" type="number" step="any" value="{{ r.threshold }}" required>
+    <label>Window (days, cumulative only)</label><input name="window_days" type="number" value="{{ r.window_days or '' }}">
+    <label>Severity</label><select name="severity">{% for s in severities %}<option {{ 'selected' if r.severity == s }}>{{ s }}</option>{% endfor %}</select>
+    <label>Requires patient follow-up</label><span><input type="checkbox" name="requires_followup" value="1" {{ 'checked' if r.requires_followup }}></span>
+    <div class="full muted small">Optional filters</div>
+    <label>Age from (years, inclusive)</label><input name="age_min" type="number" step="any" value="{{ r.age_min if r.age_min is not none else '' }}">
+    <label>Age below (years)</label><input name="age_max" type="number" step="any" value="{{ r.age_max if r.age_max is not none else '' }}">
+    <label>CT phantom</label><select name="phantom"><option value="">Any</option><option value="head" {{ 'selected' if r.phantom == 'head' }}>Head (16 cm)</option><option value="body" {{ 'selected' if r.phantom == 'body' }}>Body (32 cm)</option></select>
+    <label>Body region</label><select name="region"><option value="">Any</option><option value="head" {{ 'selected' if r.region == 'head' }}>Head</option><option value="nonhead" {{ 'selected' if r.region == 'nonhead' }}>Not head (torso etc.)</option></select>
+    <label>Protocol / description must match (regex)</label><input name="protocol_include" value="{{ r.protocol_include or '' }}" placeholder="e.g. perf|perfusion">
+    <label>…and must not match (regex)</label><input name="protocol_exclude" value="{{ r.protocol_exclude or '' }}">
+    <label>Only this standard protocol</label><select name="standard_protocol_id"><option value="">All protocols</option>{% for sp in stds %}<option value="{{ sp.id }}" {{ 'selected' if r.standard_protocol_id == sp.id }}>{{ sp.modality }} · {{ sp.name }}</option>{% endfor %}</select>
+    <div class="full muted small">CT false-alert controls</div>
+    <label>Size-adjust the CTDIvol threshold</label><span><input type="checkbox" name="size_adjusted" value="1" {{ 'checked' if r.size_adjusted }}> <span class="small muted">scale the limit with the AAPM SSDE factors when the patient's size is known</span></span>
+    <label>Threshold is for a patient of (cm)</label><input name="reference_diameter_cm" type="number" step="0.1" min="5" max="60" value="{{ r.reference_diameter_cm if r.reference_diameter_cm is not none else '' }}" placeholder="30 body / 17 head">
+    <label>Patient diameter from (cm, inclusive)</label><input name="size_min_cm" type="number" step="0.1" value="{{ r.size_min_cm if r.size_min_cm is not none else '' }}">
+    <label>Patient diameter below (cm)</label><input name="size_max_cm" type="number" step="0.1" value="{{ r.size_max_cm if r.size_max_cm is not none else '' }}">
+    <label>Include bolus-tracking series</label><span><input type="checkbox" name="include_monitoring" value="1" {{ 'checked' if r.include_monitoring }}> <span class="small muted">off by default: monitoring scans stay out of per-series checks</span></span>
+    <div class="full muted small">Who gets it and how (alert hygiene)</div>
+    <label>Delivery</label><select name="delivery"><option value="">By severity (critical: immediately · warning: daily digest · notice: in the app)</option>{% for k, l in delivery_choices.items() %}<option value="{{ k }}" {{ 'selected' if r.delivery == k }}>{{ l }}</option>{% endfor %}</select>
+    <label>For</label><span>{% for k, l in route_choices.items() %}<label style="display:inline-block;margin-right:12px"><input type="checkbox" name="route_to" value="{{ k }}" {{ 'checked' if r.route_to and k in r.route_to.split(',') }}> {{ l }}</label>{% endfor %}<span class="small muted">none ticked = automatic (technique alerts: technologists and physicists; skin dose, follow-up and cumulative: physicists)</span></span>
+    <label>Only this device</label><select name="device_id"><option value="">All devices</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if r.device_id == d.id }}>{{ d.label }}</option>{% endfor %}</select>
+    <label>Guidance shown in the alert</label><textarea name="description">{{ r.description or '' }}</textarea>
+    <label>Reference / basis</label><input name="reference" value="{{ r.reference or '' }}">
+  </div>
+  <p style="margin-top:16px"><button type="submit">Save</button> <a class="btn secondary" href="/rules">Cancel</a>
+  {% if rid != 'new' %}<button type="submit" name="delete" value="1" class="danger" style="float:right">Delete rule</button>{% endif %}</p>
+  <p class="muted small">Changes apply to reports received from now on. Use "Re-run rules on all studies" on the rules page to apply them to history.</p>
+</form>
+{% endblock %}

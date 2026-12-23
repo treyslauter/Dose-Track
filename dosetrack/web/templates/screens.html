@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Dose screens{% endblock %}
+{% block content %}
+<h1>Dose screens</h1>
+<p class="muted">For units that send a picture of the dose summary instead of a dose report. Draw a box around each value once per screen layout; later screens with that layout are read automatically by the OCR engine on this server (nothing leaves the hospital). Values stay <strong>unconfirmed</strong> until a physicist checks them against the picture; then the picture is deleted. Screens where a value cannot be read or looks implausible wait here for review, which also catches software updates that move values around.</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if not tesseract %}<div class="flash warn">Tesseract OCR is not installed on this server (<code>apt install tesseract-ocr</code>, or set <code>DOSETRACK_TESSERACT_CMD</code>). Screens are kept, but cannot be read until it is.</div>{% endif %}
+<div class="filters">
+{% for key, lab in [("open", "Waiting for you"), ("read", "Read, unconfirmed"), ("confirmed", "Confirmed"), ("rejected", "Rejected"), ("", "All")] %}
+<a class="btn {{ '' if status == key else 'secondary' }} sm" href="/screens{{ '?status=' ~ key if key }}">{{ lab }}{% if key == 'open' %} ({{ counts.get('needs_template', 0) + counts.get('needs_review', 0) }}){% elif key and counts.get(key) %} ({{ counts.get(key) }}){% endif %}</a>
+{% endfor %}</div>
+<div class="card"><table><thead><tr><th>Received</th><th>Type</th><th>Layout</th><th>Exam</th><th>Status</th><th>Problems</th><th></th></tr></thead><tbody>
+{% for r in rows %}{% set st = studies.get(r.study_id) %}<tr>
+<td class="small">{{ r.received_at.strftime('%Y-%m-%d %H:%M') if r.received_at else '' }}</td>
+<td>{{ mod(r.modality) }}</td>
+<td class="small">{{ layout_label(r.layout_key) }}</td>
+<td class="small">{% if st %}<a href="/studies/{{ st.id }}">{{ st.study_description or 'exam' }}</a>{% else %}{{ (r.header or {}).get('StudyDescription', '') }}{% endif %}</td>
+<td><span class="badge {{ {'needs_template': 'sev-critical', 'needs_review': 'sev-warning', 'read': 'sev-notice', 'confirmed': 'st-resolved'}.get(r.status, '') }}">{{ labels.get(r.status, r.status) }}</span></td>
+<td class="small">{{ (r.problems or [])|join('; ')|truncate(120) }}</td>
+<td>{% if r.image_path %}{% if r.status == 'needs_template' %}<a class="btn sm" href="/screens/{{ r.id }}/template">Draw template</a>{% else %}<a class="btn sm" href="/screens/{{ r.id }}">{{ 'Review' if r.status in ('needs_review', 'read') else 'Open' }}</a>{% endif %}{% else %}<a href="/screens/{{ r.id }}">Details</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No dose screens here.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="card"><h2>Templates</h2>
+<p class="small muted">One per screen layout (manufacturer, model, software version, image size). A software update usually changes the version, so its screens wait for a new template instead of being misread.</p>
+<table><thead><tr><th>Layout</th><th>Type</th><th>Boxes</th><th class="num">Reads</th><th class="num">Needed review</th><th class="num">Corrected</th><th>By</th><th></th></tr></thead><tbody>
+{% for t in tpls %}<tr><td>{{ t.label }}</td><td>{{ mod(t.modality) }}</td>
+<td class="small">{{ t.regions|map(attribute='field')|join(', ') }}</td>
+<td class="num">{{ t.reads }}</td><td class="num">{{ t.failed }}</td><td class="num">{{ t.corrected }}</td>
+<td class="small">{{ t.created_by or '' }}</td>
+<td><form method="post" action="/screens/templates/{{ t.id }}/delete" onsubmit="return window.confirm('Delete this template? New screens of this layout will wait for a new one.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link-btn secondary small">delete</button></form></td></tr>
+{% else %}<tr><td colspan="8" class="muted">No templates yet. Open a screen that needs one and draw the boxes.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

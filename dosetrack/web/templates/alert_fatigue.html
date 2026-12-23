@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev %}
+{% block title %}Alert load{% endblock %}
+{% block content %}
+{% set ip = st.interrupting_per100 %}
+<h1>Alert load: {% if ip is none %}no exams in this period{% elif ip <= st.target_per100 %}within the target of {{ st.target_per100 }} per 100 exams{% else %}{{ '%.1f'|format(ip) }} interrupting alerts per 100 exams (target {{ st.target_per100 }}){% endif %}</h1>
+<p class="muted">Last {{ days }} days · {{ st.total_exams }} exams · {{ st.n }} alerts, of which {{ st.grouped_away }} were grouped under a related alert. "Interrupting" means warning or critical group leaders.
+{% if st.actionable_share is not none %} {{ '%.0f'|format(st.actionable_share * 100) }}% of closed alerts with an outcome led to action.{% endif %}</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<form class="filters" method="get"><label>Period<select name="days" class="autosubmit">{% for d in [30, 90, 180, 365] %}<option value="{{ d }}" {{ 'selected' if d == days }}>Last {{ d }} days</option>{% endfor %}</select></label><button>Show</button></form>
+
+{% if st.suggestions %}
+<div class="card"><h2>Rules to tune</h2>
+{% for x in st.suggestions %}<p>{{ sev(x.severity) }} <a href="/rules/{{ x.rule.id }}"><strong>{{ x.name }}</strong></a> (threshold {{ x.rule.threshold|fmt }}): {{ x.suggest.text }}</p>{% endfor %}
+<p class="small muted">Suggestions need at least 20 closed alerts with an outcome and at least 90% "appropriate, no action". Critical rules are never suggested for raising.</p></div>
+{% endif %}
+
+<div class="card"><h2>Interrupting alerts per 100 exams, by week</h2>
+  <div class="chart-box"><canvas id="fat"></canvas></div>
+  <p class="small muted">Click a week to list its alerts.</p></div>
+
+<div class="card"><h2>By rule</h2><div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th class="num">Alerts</th><th class="num">Per 100 exams</th><th class="num">Open</th><th class="num">Snoozed</th><th>Outcomes (closed)</th><th class="num">No action needed</th><th class="num">Median time to acknowledge (h)</th><th>Delivery · for</th></tr></thead>
+<tbody>{% for x in st.rules %}<tr>
+  <td>{{ sev(x.severity) }} {% if x.rule %}<a href="/alerts?rule={{ x.rule.id }}&status=&grouped=">{{ x.name }}</a> · <a class="small" href="/rules/{{ x.rule.id }}">edit</a>{% else %}{{ x.name }}{% endif %}</td>
+  <td class="num">{{ x.n }}</td><td class="num">{{ '%.2f'|format(x.per100) if x.per100 is not none else '—' }}</td><td class="num">{{ x.open }}</td><td class="num">{{ x.snoozed }}</td>
+  <td class="small">{% for k, v in x.outcomes.items() %}{{ {'appropriate': 'no action', 'action': 'action', 'false_alarm': 'false alarm', 'unknown': 'not recorded'}[k] }} {{ v }}{{ ' · ' if not loop.last }}{% else %}—{% endfor %}</td>
+  <td class="num">{% if x.appropriate_share is not none %}<span style="{{ 'color:var(--critical);font-weight:600' if x.appropriate_share >= 0.9 }}">{{ '%.0f'|format(x.appropriate_share * 100) }}%</span>{% else %}—{% endif %}</td>
+  <td class="num">{{ '%.1f'|format(x.median_ack_h) if x.median_ack_h is not none else '—' }}</td>
+  <td class="small">{{ delivery.get(x.delivery, '—') }} · {{ (x.route or '').replace(',', ' and ') }}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">No alerts in this period.</td></tr>{% endfor %}</tbody></table></div></div>
+
+<div class="grid g2">
+<div class="card"><h2>By scanner</h2><table><thead><tr><th>Scanner / room</th><th class="num">Alerts</th><th class="num">Exams</th><th class="num">Per 100 exams</th></tr></thead>
+<tbody>{% for x in st.scanners %}<tr><td>{{ x.device.label if x.device else '—' }}</td><td class="num">{{ x.n }}</td><td class="num">{{ x.exams }}</td><td class="num">{{ '%.2f'|format(x.per100) if x.per100 is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>By role</h2><table><thead><tr><th>For</th><th class="num">Alerts</th><th class="num">Open now</th><th class="num">Oldest open (days)</th></tr></thead>
+<tbody>{% for k, v in st.roles.items() %}<tr><td><a href="/alerts?for_role={{ k }}">{{ k }}s</a></td><td class="num">{{ v.n }}</td><td class="num">{{ v.open }}</td><td class="num">{{ v.oldest_open_days if v.oldest_open_days is not none else '—' }}</td></tr>{% endfor %}</tbody></table>
+<form method="post" action="/alerts-digest-now" style="margin-top:10px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Send the daily digest now</button></form>
+<p class="small muted">Critical alerts are sent immediately, warnings go in a daily digest, notices stay in the app (each rule can override this). E-mail lists per role: DOSETRACK_NOTIFY_EMAILS_PHYSICIST and DOSETRACK_NOTIFY_EMAILS_TECHNOLOGIST.</p></div>
+</div>
+
+<div class="card"><h2>Active rule snoozes</h2>
+{% if snoozes %}<table><thead><tr><th>Rule</th><th>Where</th><th>Until</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>
+{% for z in snoozes %}<tr><td>{{ z.rule.name if z.rule else 'All rules' }}</td><td>{{ devices.get(z.device_id, '') }}{{ stds.get(z.standard_protocol_id, '') }}{% if not z.device_id and not z.standard_protocol_id %}everywhere{% endif %}</td><td>{{ z.until.strftime('%Y-%m-%d') }}</td><td>{{ z.reason }}</td><td>{{ z.created_by }}</td>
+<td><form method="post" action="/snoozes/{{ z.id }}/end"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">End now</button></form></td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">None. Snooze a rule from any of its alerts.</p>{% endif %}</div>
+
+<script>
+(function () {
+  const d = {{ st.trend|tojson }}, target = {{ st.target_per100|tojson }}, c = dtColors();
+  const end = iso => { const t = new Date(iso + 'T12:00:00'); t.setDate(t.getDate() + 6); return [t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'); };
+  dtChart('fat', { type: 'line', data: { labels: d.labels, datasets: [
+      { label: 'Interrupting alerts per 100 exams', data: d.per100, n: d.n, borderColor: c.s1, backgroundColor: c.s1, borderWidth: 2, pointRadius: 3, pointHoverRadius: 6, spanGaps: true },
+      { label: 'Target', data: d.labels.map(() => target), borderColor: c.critical, borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 } ] },
+    options: { onClick: (e, els) => { if (!els.length) return; const wk = d.labels[els[0].index]; location.href = '/alerts?' + new URLSearchParams({ status: '', date_from: wk, date_to: end(wk) }); },
+      plugins: { tooltip: { callbacks: { afterBody: it => { const i = it[0].dataIndex; return [`${d.n[i]} alerts · ${d.exams[i]} exams`]; }, footer: () => 'Click to list this week\'s alerts' } } },
+      scales: { x: { title: { display: true, text: 'Week starting (date)' } }, y: { beginAtZero: true, title: { display: true, text: 'Interrupting alerts per 100 exams (count)' } } } } });
+  document.querySelectorAll('select.autosubmit').forEach(s => s.addEventListener('change', () => s.form.submit()));
+})();
+</script>
+{% endblock %}

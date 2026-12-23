@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Upload{% endblock %}
+{% block content %}
+<h1>Upload dose reports</h1>
+<div class="card">
+  <p>Upload DICOM Radiation Dose Structured Reports (RDSR, Enhanced RDSR, or Enhanced/Comprehensive SRs that carry the X-Ray Radiation Dose Report template). Files that are already in the system are skipped.</p>
+  <p class="muted small">For automatic capture, point the modality or PACS at the DICOM receiver: AE title <code>{{ s.scp_ae_title }}</code>, port <code>{{ s.scp_port }}</code> on this server.</p>
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="files" multiple required>
+    <button type="submit">Upload and process</button>
+  </form>
+</div>
+{% if results %}
+<div class="card"><h2>Results</h2><table>
+  <thead><tr><th>File</th><th>Outcome</th><th>Detail</th><th>Study</th><th>New alerts</th></tr></thead>
+  <tbody>{% for name, r in results %}<tr><td>{{ name }}</td><td>{{ r.status }}</td><td class="small">{{ r.detail }}</td><td>{% if r.study_id %}<a href="/studies/{{ r.study_id }}">open</a>{% endif %}</td><td>{% for a in r.new_alert_ids or [] %}<a href="/alerts/{{ a }}">#{{ a }}</a> {% endfor %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

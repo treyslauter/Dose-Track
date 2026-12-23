@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}System{% endblock %}
+{% block content %}
+<h1>System <a class="btn" href="/system/health" style="font-size:14px;vertical-align:middle">Health, diagnostics and exports</a> <a class="btn secondary" href="/system/scanners" style="font-size:14px;vertical-align:middle">Scanner data</a> <a class="btn secondary" href="/settings/organ-dose" style="font-size:14px;vertical-align:middle">Organ dose method</a> <a class="btn secondary" href="/sites" style="font-size:14px;vertical-align:middle">Sites</a> <a class="btn secondary" href="/upload" style="font-size:14px;vertical-align:middle">Upload dose reports</a></h1>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<div class="grid g3">
+  <div class="card"><h2>DICOM receiver</h2><dl class="kv"><dt>AE title</dt><dd><code>{{ s.scp_ae_title }}</code></dd>
+    <dt>Plain port</dt><dd>{% if s.scp_plain_enabled %}<code>{{ s.scp_port }}</code>{% else %}off{% endif %}</dd>
+    <dt>TLS port</dt><dd>{% if s.scp_tls_enabled %}<code>{{ s.scp_tls_port }}</code>{% if s.scp_tls_require_client_cert %} (client certificate required){% endif %}{% else %}off{% endif %}</dd>
+    <dt>Allowed senders</dt><dd>{{ s.scp_allowed_aes or 'any AE title' }}</dd></dl></div>
+  <div class="card"><h2>Objects received</h2><dl class="kv">{% for k, v in counts.items() %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% else %}<dt>none yet</dt><dd></dd>{% endfor %}</dl></div>
+  <div class="card"><h2>Notifications</h2><dl class="kv"><dt>E-mail</dt><dd>{{ 'on → ' ~ s.notify_emails if s.smtp_host and s.notify_emails else 'off' }}</dd><dt>Webhook</dt><dd>{{ 'on' if s.webhook_url else 'off' }}</dd><dt>Minimum severity</dt><dd>{{ s.notify_min_severity }}</dd><dt>Include PHI</dt><dd>{{ 'yes' if s.notify_include_phi else 'no' }}</dd></dl></div>
+</div>
+<div class="card"><h2>PACS query/retrieve</h2>
+  {% if s.pacs_ae_title and s.pacs_host %}
+  <dl class="kv"><dt>PACS</dt><dd><code>{{ s.pacs_ae_title }}</code> at {{ s.pacs_host }}:{{ s.pacs_port }}{{ ' (TLS)' if s.pacs_tls }}</dd>
+    <dt>Retrieve method</dt><dd>C-{{ s.pacs_retrieve|upper }}</dd>
+    <dt>Scheduled check</dt><dd>{% if s.pacs_enabled and s.pacs_poll_minutes %}every {{ s.pacs_poll_minutes }} min, looking back {{ s.pacs_lookback_hours }} h{% else %}off{% endif %}</dd>
+    <dt>Studies searched</dt><dd>{{ s.pacs_modalities }}</dd></dl>
+  {% if has_role(user, 'physicist') %}
+  <form method="post" action="/system/pacs" class="filters" style="margin-top:12px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button name="action" value="echo" class="secondary">Test connection</button>
+    <label>From<input type="date" name="date_from" value="{{ today }}"></label>
+    <label>To<input type="date" name="date_to" value="{{ today }}"></label>
+    <button name="action" value="query">Query PACS and retrieve missing reports</button>
+  </form>
+  {% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Started</th><th>Trigger</th><th>Dates</th><th class="num">Studies</th><th class="num">Dose reports</th><th class="num">Retrieved</th><th>Status</th><th>Detail</th></tr></thead>
+    <tbody>{% for r in pacs_runs %}<tr><td style="white-space:nowrap">{{ r.started_at }}</td><td>{{ r.trigger }}</td><td>{{ r.date_from }} – {{ r.date_to }}</td><td class="num">{{ r.studies_found }}</td><td class="num">{{ r.objects_found }}</td><td class="num">{{ r.objects_retrieved }}</td><td>{{ r.status }}</td><td class="small">{{ r.detail or '' }}</td></tr>{% else %}<tr><td colspan="8" class="muted">No queries yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">Not configured. Set <code>DOSETRACK_PACS_AE_TITLE</code>, <code>_HOST</code> and <code>_PORT</code> (see the deployment guide).</p>{% endif %}
+</div>
+<div class="card"><h2>Ingest log (latest 200)</h2><div class="table-wrap"><table>
+  <thead><tr><th>Received</th><th>Source</th><th>Status</th><th>Detail</th><th>Study</th></tr></thead>
+  <tbody>{% for r in received %}<tr><td style="white-space:nowrap">{{ r.received_at }}</td><td>{{ r.source }}</td><td>{{ r.status }}</td><td class="small">{{ r.detail or '' }}</td><td>{% if r.study_id %}<a href="/studies/{{ r.study_id }}">{{ r.study_id }}</a>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+<div class="card"><h2>Audit log (latest 100)</h2><div class="table-wrap"><table>
+  <thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+  <tbody>{% for l in logs %}<tr><td style="white-space:nowrap">{{ l.at }}</td><td>{{ l.username or '' }}</td><td>{{ l.action }}</td><td>{{ l.target or '' }}</td><td class="small">{{ l.detail or '' }}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

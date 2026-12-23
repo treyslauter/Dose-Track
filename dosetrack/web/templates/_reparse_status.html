@@ -1,0 +1,8 @@
+{% if status and (status.running or status.summary or status.error) %}
+<div class="card" id="reparse-status" style="border-left:4px solid {{ 'var(--warning)' if status.running else ('var(--critical)' if status.error else 'var(--good)') }}">
+  {% if status.running %}<strong>Re-reading saved reports…</strong> started {{ status.started }} by {{ status.by }}{% if status.total %} · {{ status.done }} of {{ status.total }} studies{% endif %}{% if status.partial %}<br><span class="small muted">{{ status.partial }}</span>{% endif %}
+  <script>setTimeout(()=>location.reload(),4000)</script>
+  {% elif status.error %}<strong>Re-read stopped:</strong> {{ status.error }}
+  {% else %}<strong>Last re-read</strong> {{ status.finished }} by {{ status.by }}: {{ status.summary }}{% if status.result and status.result.errors %}<details class="small"><summary>{{ status.result.errors|length }} files could not be read</summary>{% for e in status.result.errors[:20] %}<div>{{ e }}</div>{% endfor %}</details>{% endif %}{% endif %}
+</div>
+{% endif %}

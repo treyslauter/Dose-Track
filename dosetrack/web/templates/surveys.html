@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Physics surveys{% endblock %}
+{% block content %}
+<h1>Physics surveys: displayed vs measured dose</h1>
+<p class="muted">Enter the displayed and measured values from each unit's annual survey. DoseTrack works out the correction factor (measured ÷ displayed) and flags units out of tolerance (Ka,r and KAP ±{{ (tol.kar * 100)|round|int }} % / ±{{ (tol.kap * 100)|round|int }} %, IEC 60601-2-43; CTDIvol ±{{ (tol.ctdivol * 100)|round|int }} %, ACR CT QC manual), drift since the last survey (more than {{ (tol.drift * 100)|round|int }} %) and overdue surveys (over 12 months).</p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+<div class="card"><table><thead><tr><th>Unit</th><th>Last survey</th><th>Next due</th><th>Status</th><th>Ka,r factor</th><th>KAP factor</th><th>CTDIvol factor</th><th>Flags</th></tr></thead><tbody>
+{% for u in units %}{% set pq = (u.last.result or {}).get('per_q', {}) if u.last else {} %}
+<tr><td>{{ mod(u.device.category) }} <a href="/surveys?device={{ u.device.id }}">{{ u.device.label }}</a></td>
+<td style="white-space:nowrap">{{ u.last.survey_date if u.last else '—' }}</td><td style="white-space:nowrap">{{ u.next_due or 'now' }}</td>
+<td><span class="badge {{ 'sev-critical' if u.due == 'overdue' else ('sev-warning' if u.due == 'due soon' else 'st-resolved') }}">{{ u.due }}</span></td>
+{% for q_ in ['kar', 'kap', 'ctdivol'] %}<td class="num">{{ '%.3f'|format(pq[q_].factor) if pq.get(q_) else '—' }}</td>{% endfor %}
+<td class="small">{% for f in u.flags %}<span style="color:var(--critical)">{{ f[1] }}</span><br>{% else %}—{% endfor %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">No CT or fluoroscopy units yet.</td></tr>{% endfor %}</tbody></table></div>
+
+{% if chosen %}
+<div class="grid g2">
+<div class="card"><h2>Record a survey: {{ chosen.label }}</h2>
+{% if has_role(user, 'physicist') %}
+<form method="post" action="/surveys/save"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device_id" value="{{ chosen.id }}">
+<p><label>Date <input type="date" name="survey_date" value="{{ today }}" max="{{ today }}"></label>
+<label>Type <select name="kind"><option>annual</option><option>acceptance</option><option>follow-up</option></select></label>
+<label>Physicist <input name="surveyor" value="{{ user.full_name or user.username }}" size="18"></label></p>
+<table><thead><tr><th>Quantity</th><th>Test point</th><th>Displayed</th><th>Measured</th></tr></thead><tbody>
+{% set defs = [('kar', 'Fluoro normal, 20 cm PMMA'), ('kar', 'Fluoro high, 20 cm PMMA'), ('kar', 'Acquisition (cine)'), ('kap', 'Fluoro normal'), ('kap', 'Acquisition'), ('', '')] if chosen.category == 'XA' else [('ctdivol', 'Head 16 cm, 120 kV'), ('ctdivol', 'Body 32 cm, 120 kV'), ('ctdivol', 'Body 32 cm, 100 kV'), ('ctdivol', 'Body 32 cm, 80 kV'), ('', ''), ('', '')] %}
+{% for qd, lab in defs %}<tr><td><select name="q_{{ loop.index0 }}" aria-label="Quantity {{ loop.index }}"><option value="">—</option>{% for k, v in q.items() if (chosen.category == 'XA') == (k != 'ctdivol') %}<option value="{{ k }}" {{ 'selected' if k == qd }}>{{ v[0] }} ({{ v[1] }})</option>{% endfor %}</select></td>
+<td><input name="label_{{ loop.index0 }}" value="{{ lab }}" size="22"></td><td><input name="disp_{{ loop.index0 }}" size="7" inputmode="decimal"></td><td><input name="meas_{{ loop.index0 }}" size="7" inputmode="decimal"></td></tr>{% endfor %}
+</tbody></table>
+<p><textarea name="notes" rows="2" style="width:100%" placeholder="Notes (meter, phantom, geometry)"></textarea></p>
+{% if chosen.category == 'XA' %}<p><label><input type="checkbox" name="apply" value="1" checked> Use the new factors for this unit's skin dose maps</label></p>{% endif %}
+<p><button>Save survey</button></p></form>
+{% else %}<p class="muted">Physicists record surveys.</p>{% endif %}
+</div>
+<div class="card"><h2>Correction factor history</h2>
+{% if hist and hist.history %}
+<div class="chart-box"><canvas id="cf"></canvas></div>
+<p class="small muted">Measured ÷ displayed at each survey; dashed lines are the tolerance limits. Click a point to open that survey.</p>
+{% else %}<p class="muted">No surveys recorded for this unit yet.</p>{% endif %}
+</div></div>
+
+{% if hist and hist.history %}
+<div class="card"><h2>Surveys</h2><table><thead><tr><th>Date</th><th>Type</th><th>Physicist</th><th>Result</th><th>Factors</th><th>Points (measured ÷ displayed)</th><th></th></tr></thead><tbody>
+{% for s in hist.history|reverse %}{% set pq = (s.result or {}).get('per_q', {}) %}
+<tr id="s{{ s.id }}"{% if edit and edit.id == s.id %} style="background:var(--surface-2)"{% endif %}><td>{{ s.survey_date }}</td><td>{{ s.kind }}</td><td>{{ s.surveyor }}</td>
+<td>{{ (s.result or {}).get('status', '').replace('_', ' ') }}</td>
+<td class="small">{% for k, v in pq.items() %}{{ q[k][0].split(' ')[0] }} {{ '%.3f'|format(v.factor) }}{% if v.previous_factor %} (was {{ '%.3f'|format(v.previous_factor) }}){% endif %}<br>{% endfor %}{% if s.applied %}<span class="badge st-resolved">applied</span>{% endif %}</td>
+<td class="small">{% for k, v in pq.items() %}{% for pt in v.points %}{{ pt.label or k }}: {{ pt.ratio }}<br>{% endfor %}{% endfor %}</td>
+<td>{% if chosen.category == 'XA' and not s.applied and has_role(user, 'physicist') %}<form method="post" action="/surveys/{{ s.id }}/apply"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Apply factors</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+<script>
+(function () {
+  const h = {{ hist.history|map(attribute='id')|list|tojson }}, dates = {{ hist.history|map(attribute='survey_date')|map('string')|list|tojson }};
+  const res = {{ hist.history|map(attribute='result')|list|tojson }}, tol = {{ tol|tojson }}, c = dtColors();
+  const qs = {{ q|tojson }}, cols = [c.s1, c.s2, c.s3];
+  const keys = Object.keys(qs).filter(k => res.some(r => r && r.per_q && r.per_q[k]));
+  const ds = keys.map((k, i) => ({ label: qs[k][0], data: res.map(r => r && r.per_q && r.per_q[k] ? r.per_q[k].factor : null), borderColor: cols[i], backgroundColor: cols[i], borderWidth: 2, pointRadius: 5, spanGaps: true }));
+  const t = keys.length ? tol[keys[0]] : 0.35;
+  ds.push({ label: 'Tolerance', data: dates.map(() => 1 + t), borderColor: c.critical, borderDash: [6, 4], borderWidth: 1, pointRadius: 0 });
+  ds.push({ label: 'Tolerance (low)', data: dates.map(() => 1 - t), borderColor: c.critical, borderDash: [6, 4], borderWidth: 1, pointRadius: 0 });
+  dtChart('cf', { type: 'line', data: { labels: dates, datasets: ds },
+    options: { onClick: (e, els) => { if (!els.length) return; location.href = '/surveys?device={{ chosen.id }}&sid=' + h[els[0].index] + '#s' + h[els[0].index]; },
+      plugins: { legend: { labels: { filter: it => it.text !== 'Tolerance (low)' } }, tooltip: { callbacks: { footer: () => 'Click to open this survey' } } },
+      scales: { x: { title: { display: true, text: 'Survey date (date)' } }, y: { beginAtZero: false, suggestedMin: 0.5, suggestedMax: 1.5, title: { display: true, text: 'Correction factor, measured ÷ displayed (ratio)' } } } } });
+})();
+</script>
+{% endif %}
+{% endif %}
+
+{% if has_role(user, 'physicist') %}
+<details class="card small"><summary>Tolerances</summary>
+<form method="post" action="/surveys/tolerances"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Ka,r ± % <input name="kar" value="{{ (tol.kar * 100)|round(1) }}" size="4"></label> <label>KAP ± % <input name="kap" value="{{ (tol.kap * 100)|round(1) }}" size="4"></label>
+<label>CTDIvol ± % <input name="ctdivol" value="{{ (tol.ctdivol * 100)|round(1) }}" size="4"></label> <label>Drift between surveys % <input name="drift" value="{{ (tol.drift * 100)|round(1) }}" size="4"></label> <button class="secondary">Save</button></p></form></details>
+{% endif %}
+{% endblock %}

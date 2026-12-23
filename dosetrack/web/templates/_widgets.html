@@ -1,0 +1,93 @@
+{% from "_macros.html" import sev, status, mod, study_table %}
+
+{% macro change(d) -%}
+{%- if d.change is not none -%}
+  {%- set up = d.change > 0 -%}
+  <span class="{{ ('chg-up' if up else 'chg-down') if d.higher_is_bad else '' }}">{{ '▲' if up else '▼' }} {{ '%.0f'|format(d.change|abs) }}%</span> vs previous period
+{%- elif d.prev is not none -%}previous period {{ d.prev|fmt }}{%- endif -%}
+{%- endmacro %}
+
+{% macro chartdata(w) %}<script type="application/json" id="d-{{ w.id }}">{{ w.result.data|tojson }}</script>{% endmacro %}
+
+{% macro body(w) %}
+{% set r = w.result %}
+{% if w.get('new') %}<p class="muted small">Save the dashboard to load this widget.</p>
+{% elif not r.ok %}<p class="err small">This widget could not be drawn: {{ r.error }}</p>
+{% else %}{% set d = r.data %}
+{% if w.type == 'kpi' %}
+  <div class="value">{% if d.link %}<a href="{{ d.link }}">{% endif %}{{ d.value|fmt if d.value is not none else '—' }}{% if d.unit and d.value is not none %}<span class="unit"> {{ d.unit }}</span>{% endif %}{% if d.link %}</a>{% endif %}</div>
+  <div class="sub">{{ change(d) }}</div>
+{% elif w.type in ('trend', 'volume', 'distribution', 'scatter') %}
+  {% if (w.type == 'trend' and not d.series) or (w.type == 'distribution' and not d.counts) or (w.type == 'scatter' and not d.points) or (w.type == 'volume' and not d.series) %}
+    <p class="muted small">No data for these filters.</p>
+  {% else %}
+    <div class="chart-box sm"><canvas id="c-{{ w.id }}" data-type="{{ w.type }}"></canvas></div>{{ chartdata(w) }}
+    {% if w.type == 'distribution' %}<p class="small muted">n = {{ d.n }} · median {{ d.median|fmt(2) }} · 75th {{ d.p75|fmt(2) }} {{ d.unit }}{% if d.drl %} · DRL {{ d.drl|fmt }} {{ d.unit }}{% endif %}</p>{% endif %}
+    {% if w.type == 'scatter' %}<p class="small muted">{{ d.n }} studies. Click a dot to open the study.</p>{% endif %}
+  {% endif %}
+{% elif w.type == 'protocol_table' %}
+  <div class="table-wrap"><table><thead><tr><th>Protocol</th><th class="num">n</th>
+  {% if d.modality == 'CT' %}<th class="num">CTDIvol median</th><th class="num">75th</th><th class="num">DRL</th><th class="num">DLP median</th><th class="num">75th</th><th class="num">DRL</th>
+  {% else %}<th class="num">KAP median</th><th class="num">75th</th><th class="num">DRL</th><th class="num">Ka,r median</th><th class="num">Fluoro min median</th>{% endif %}</tr></thead><tbody>
+  {% for x in d.rows %}<tr><td>{{ x.protocol }}</td><td class="num">{{ x.n }}</td>
+    {% if d.modality == 'CT' %}
+      <td class="num">{{ x.ctdi_median|fmt }}</td><td class="num {{ 'over' if x.drl_ctdivol and x.ctdi_p75 and x.ctdi_p75 > x.drl_ctdivol }}">{{ x.ctdi_p75|fmt }}</td><td class="num muted">{{ x.drl_ctdivol|fmt }}</td>
+      <td class="num">{{ x.dlp_median|fmt }}</td><td class="num {{ 'over' if x.drl_dlp and x.dlp_p75 and x.dlp_p75 > x.drl_dlp }}">{{ x.dlp_p75|fmt }}</td><td class="num muted">{{ x.drl_dlp|fmt }}</td>
+    {% else %}
+      <td class="num">{{ x.kap_median|fmt }}</td><td class="num {{ 'over' if x.drl_kap and x.kap_p75 and x.kap_p75 > x.drl_kap }}">{{ x.kap_p75|fmt }}</td><td class="num muted">{{ x.drl_kap|fmt }}</td>
+      <td class="num">{{ x.kar_median|fmt(2) }}</td><td class="num">{{ x.ft_median|fmt }}</td>
+    {% endif %}</tr>
+  {% else %}<tr><td colspan="8" class="muted">No studies in the period.</td></tr>{% endfor %}
+  </tbody></table></div><p class="small muted">75th percentile in red when above the DRL you set on the protocol.</p>
+{% elif w.type == 'alerts' %}
+  <div class="table-wrap"><table><tbody>
+  {% for a in d.rows %}<tr><td style="width:1%">{{ sev(a.severity) }}</td><td><a href="/alerts/{{ a.id }}">{{ a.title }}</a><div class="muted small">{{ a.study.study_datetime.strftime('%Y-%m-%d %H:%M') }} · {{ mod(a.study.modality) }} {{ a.study.study_description or '' }}</div></td></tr>
+  {% else %}<tr><td class="muted">No open alerts for these filters.</td></tr>{% endfor %}
+  </tbody></table></div>{% if d.total > d.rows|length %}<p class="small"><a href="/alerts">{{ d.total - d.rows|length }} more</a></p>{% endif %}
+{% elif w.type == 'recent' %}{{ study_table(d.rows) }}
+{% elif w.type == 'top_cases' %}
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Study</th><th>Scanner</th><th class="num">{{ d.metric }} ({{ d.unit }})</th></tr></thead><tbody>
+  {% for s, v in d.rows %}<tr><td style="white-space:nowrap"><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%Y-%m-%d') }}</a></td><td>{{ s.study_description or '—' }}</td><td>{{ s.device.label }}</td><td class="num">{{ v|fmt }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No studies in the period.</td></tr>{% endfor %}</tbody></table></div>
+{% elif w.type == 'followups' %}
+  <div class="table-wrap"><table><tbody>
+  {% for a in d.rows %}<tr><td><a href="/alerts/{{ a.id }}">{{ a.title }}</a><div class="muted small">{{ a.patient.patient_id }} · {{ a.study.study_datetime.strftime('%Y-%m-%d') }} · {{ (d.now - a.study.study_datetime).days }} days ago</div></td></tr>
+  {% else %}<tr><td class="muted">No follow-ups pending.</td></tr>{% endfor %}</tbody></table></div>
+{% elif w.type == 'fleet' %}
+  <div class="table-wrap"><table><thead><tr><th>Protocol</th><th>Scanner</th><th class="num">× fleet</th><th class="num">n</th></tr></thead><tbody>
+  {% for f in d.rows %}<tr><td>{{ f.protocol }}</td><td>{{ f.device }}</td><td class="num {{ 'over' if f.flag == 'high' else 'iq-low' }}">{{ f.ratio|fmt(2) }}</td><td class="num">{{ f.n }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No scanner is outside 0.83–1.20 of the fleet.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="small"><a href="/fleet">Open the fleet grid</a></p>
+{% elif w.type == 'drift' %}
+  <div class="table-wrap"><table><tbody>
+  {% for g in d.rows %}<tr><td><a href="/fleet/drift">{{ g.device.label }} · {{ g.standard_protocol.name }}</a><div class="muted small">{{ g.metric }} {{ '▲' if g.direction == 'up' else '▼' }} {{ g.value|fmt }} (centre {{ g.center|fmt }}) · week of {{ g.week_start }}</div></td></tr>
+  {% else %}<tr><td class="muted">No open drift signals.</td></tr>{% endfor %}</tbody></table></div>
+{% elif w.type == 'cms' %}
+  <div class="value sm">{{ d.rate|fmt if d.rate is not none else '—' }}<span class="unit"> % failing</span></div>
+  {% for x in d.rows[:8] %}<div class="hbar"><span>{{ x.name }}</span><div class="track"><div style="width:{{ [x.rate * 4, 100]|min }}%"></div></div><span class="num">{{ x.rate|fmt }}%</span></div>
+  {% else %}<p class="muted small">No scored CT exams in the period.</p>{% endfor %}
+  <p class="small muted">{{ d.den }} scored exams. Internal estimate; bar scale 0–25%.</p>
+{% elif w.type == 'tech_mine' %}
+  <div class="table-wrap"><table><thead><tr><th>Time</th><th>Exam</th><th>Scanner</th><th class="num">Dose</th><th>Centring</th><th>Alerts</th></tr></thead><tbody>
+  {% for s in d.rows %}{% set off = (s.centering or {}).get('radial_cm') %}
+  <tr><td><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%H:%M') }}</a></td><td>{{ s.study_description or '—' }}</td><td>{{ s.device.label }}</td>
+    <td class="num">{% if s.modality == 'CT' %}{{ s.ctdivol_max_mgy|fmt }} mGy{% else %}{{ s.dap_total_gycm2|fmt }} Gy·cm²{% endif %}</td>
+    <td>{% if off is none %}<span class="muted">—</span>{% elif off >= 4 %}<span class="badge sev-warning">{{ off|fmt }} cm off</span>{% elif off >= 2 %}<span class="badge sev-notice">{{ off|fmt }} cm</span>{% else %}<span class="badge st-resolved">centred</span>{% endif %}</td>
+    <td>{% for a in s.alerts %}{% if loop.first %}{{ sev(a.severity) }}{% endif %}{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">No exams in this window.</td></tr>{% endfor %}</tbody></table></div>
+{% elif w.type == 'awaiting' %}
+  <div class="table-wrap"><table><tbody>
+  {% for a in d.rows %}<tr><td style="width:1%">{{ sev(a.severity) }}</td><td><a href="/alerts/{{ a.id }}">{{ a.title }}</a></td></tr>
+  {% else %}<tr><td class="muted">Nothing waiting for a reason.</td></tr>{% endfor %}</tbody></table></div>
+  {% if d.rows %}<p class="small"><a href="/tech">Give reasons on My scanners</a></p>{% endif %}
+{% elif w.type == 'health' %}
+  {% if d.bad %}{% for h in d.bad %}<div><span class="badge {{ 'sev-critical' if h.status == 'fail' else 'sev-warning' }}">{{ h.status }}</span> {{ h.name }}<div class="muted small">{{ h.detail }}</div></div>{% endfor %}
+  {% else %}<div class="value sm">All OK</div><div class="sub">{{ d.rows|length }} checks{% if d.rows %}, last {{ d.rows[0].checked_at.strftime('%H:%M') }}{% endif %}</div>{% endif %}
+  <p class="small"><a href="/system/health">Details</a></p>
+{% elif w.type == 'custom' %}
+  <div class="custom-chart" id="c-{{ w.id }}"></div>{{ chartdata(w) }}
+{% elif w.type == 'note' %}<p class="note">{{ d.text or 'Empty note. Edit the dashboard to write here.' }}</p>
+{% elif w.type == 'links' %}<ul class="links">{% for h, l in d.links %}<li><a href="{{ h }}">{{ l }}</a></li>{% else %}<li class="muted">No links yet.</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+{% endmacro %}

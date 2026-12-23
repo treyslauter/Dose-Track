@@ -1,0 +1,6 @@
+data/
+.venv/
+venv/
+.env
+tests/
+.git/

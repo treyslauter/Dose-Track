@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}CT quality: CMS1074 settings{% endblock %}
+{% block content %}
+<h1>CT quality</h1>
+{% include "_quality_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% set edit = has_role(user, 'physicist') %}
+<form method="post" action="/quality/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="card">
+  <h2>Size adjustment by category</h2>
+  <p class="small muted">Size-adjusted DLP = DLP × exp(−(d − d<sub>k</sub>) × β<sub>k</sub>), with d the patient's effective diameter in mm. The coefficients β<sub>k</sub> come from the AAPM 2025 meeting handout that reproduces the measure specification. The expected diameters d<sub>k</sub> are not published in a readable form anywhere we found: 28.1 cm is the CMS median effective diameter quoted at AAPM 2025, and the head, neck and extremity values are placeholders. Replace them with the official values when you have them (for example from the measure steward or the translation software documentation). Thresholds are fixed by the measure and can't be edited.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Category</th><th>LOINC</th><th class="num">Dose threshold (size-adj. DLP)</th><th class="num">Noise threshold (HU)</th><th class="num">β<sub>k</sub> (per mm)</th><th class="num">d<sub>k</sub> (cm)</th><th>Source</th></tr></thead>
+    <tbody>
+    {% for code, c in cats.items() %}{% set p = prm.get(code) %}
+      <tr><td>{{ c.name }}</td><td class="small">{{ code }}</td><td class="num">{{ c.dose_dlp|fmt if c.dose_dlp else 'excluded' }}</td><td class="num">{{ c.noise_hu|fmt if c.noise_hu else '' }}</td>
+      {% if c.beta_per_mm is not none %}
+        <td class="num">{% if edit %}<input type="number" step="0.001" min="0" max="0.05" name="beta|{{ code }}" value="{{ p.beta_per_mm if p else c.beta_per_mm }}" style="width:6em" aria-label="beta for {{ c.name }}">{% else %}{{ p.beta_per_mm if p else c.beta_per_mm }}{% endif %}</td>
+        <td class="num">{% if edit %}<input type="number" step="0.1" min="5" max="50" name="dk|{{ code }}" value="{{ p.expected_diameter_cm if p else c.dk_cm }}" style="width:5em" aria-label="expected diameter for {{ c.name }}">{% else %}{{ p.expected_diameter_cm if p else c.dk_cm }}{% endif %}</td>
+        <td class="small {{ 'leap-bad' if p and 'Placeholder' in (p.source or '') }}">{{ p.source if p else '' }}{% if p and p.updated_by %} · {{ p.updated_by }} {{ p.updated_at.strftime('%Y-%m-%d') }}{% endif %}</td>
+      {% else %}<td></td><td></td><td></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if edit %}<p><label>Source for changed values <input type="text" name="source" maxlength="255" style="width:28em" placeholder="e.g. CMS1074 v3 specification, Alara documentation"></label></p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>CT category for each standard protocol</h2>
+  <p class="small muted">The official category is assigned from the order's ICD-10 and CPT codes. DoseTrack uses the exam's standard protocol instead; these defaults are suggestions to review with your radiologists. A physicist can also set the category on a single exam.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Standard protocol</th><th>CMS1074 category</th></tr></thead>
+    <tbody>
+    {% for sp in stds %}
+      <tr><td><a href="/protocols/standard/{{ sp.id }}">{{ sp.name }}</a></td><td>
+      {% if edit %}<select name="cat|{{ sp.id }}" aria-label="Category for {{ sp.name }}"><option value="">— not in the measure —</option>{% for code, c in cats.items() %}<option value="{{ code }}" {{ 'selected' if sp.cms_category == code }}>{{ c.name }}</option>{% endfor %}</select>
+      {% else %}{{ cats[sp.cms_category].name if sp.cms_category in cats else '—' }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if edit %}<p><button type="submit">Save and recalculate</button></p>{% endif %}
+</div>
+</form>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Skin follow-ups{% endblock %}
+{% block content %}
+<h1>Skin dose follow-ups</h1>
+<p class="small"><a href="/followups?status=open">Open</a> · <a href="/followups?status=complete">Complete</a> · <a href="/followups?status=">All</a> · <a href="/review?kind=followup">In the review queue</a></p>
+<div class="card"><table><thead><tr><th>Exam</th><th>Peak skin dose (Gy)</th><th>Skin area</th><th>Next step due</th><th>Finding</th><th>Status</th></tr></thead><tbody>
+{% for f in rows %}{% set nd = next_due(f) %}<tr><td><a href="/followups/{{ f.id }}">{{ f.study.study_datetime.strftime('%Y-%m-%d') }} · acc {{ f.study.accession_number or '—' }}</a></td>
+<td class="num">{{ f.psd_gy|fmt }}</td><td>{{ f.site or '—' }}</td><td>{{ nd or '—' }}</td><td>{{ findings.get(f.finding, '—') }}</td><td>{{ f.status }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">None. Start one from a high-dose alert or the review queue.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

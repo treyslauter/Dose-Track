@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev, status, mod, dose_cell, src_badge %}
+{% from "_reason.html" import reason_form, reason_badge %}
+{% block title %}Alert {{ a.id }}{% endblock %}
+{% block content %}
+<h1>{{ sev(a.severity) }} {{ a.title }}</h1>
+{% if msg %}<p class="badge st-acknowledged">{{ msg }}</p>{% endif %}
+{% if leader %}<div class="card small">Part of a group: <a href="/alerts/{{ leader.id }}">{{ leader.title }}</a> (same patient within 24 h). Closing that alert closes this one too.</div>{% endif %}
+{% if members %}<div class="card small"><strong>{{ members|length }} related alert(s)</strong> on this patient within 24 h are grouped here and close with this one (more severe ones stay open):
+  <ul>{% for m in members %}<li>{{ sev(m.severity) }} <a href="/alerts/{{ m.id }}">{{ m.title }}</a> · {{ m.status }}</li>{% endfor %}</ul></div>{% endif %}
+{% if snoozed %}<div class="card small">Snoozed until <strong>{{ a.snoozed_until.strftime('%Y-%m-%d') }}</strong> by {{ a.snoozed_by }}: {{ a.snooze_reason }}
+  {% if has_role(user, 'physicist') %}<form method="post" action="/alerts/{{ a.id }}/unsnooze" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">End snooze</button></form>{% endif %}</div>{% endif %}
+<div class="grid g2">
+  <div class="card">
+    <h2>What happened</h2>
+    <pre class="msg">{{ a.message }}</pre>
+    <hr style="border:0;border-top:1px solid var(--border);margin:14px 0">
+    <dl class="kv">
+      <dt>Patient</dt><dd><a href="/patients/{{ a.patient.id }}">{{ a.patient.name or '—' }}</a> · {{ a.patient.patient_id }}</dd>
+      <dt>Study</dt><dd><a href="/studies/{{ a.study.id }}">{{ a.study.study_datetime.strftime('%Y-%m-%d %H:%M') }}</a> {{ mod(a.study.modality) }} {{ a.study.study_description or '' }}{{ src_badge(a.study) }}</dd>
+      <dt>Accession</dt><dd>{{ a.study.accession_number or '—' }}</dd>
+      <dt>Device</dt><dd>{{ a.study.device.label }}</dd>
+      <dt>Physician</dt><dd>{{ a.study.performing_physician or '—' }}</dd>
+      <dt>Study dose</dt><dd>{{ dose_cell(a.study) }}</dd>
+      <dt>Rule</dt><dd>{% if a.rule %}<a href="/rules/{{ a.rule.id }}">{{ a.rule.name }}</a>{% else %}(deleted){% endif %}</dd>
+      <dt>Raised</dt><dd>{{ a.created_at }}</dd>
+      {% if a.study.psd_gy is not none %}<dt>Est. peak skin dose</dt><dd>{{ a.study.psd_gy|fmt }} Gy · <a href="/studies/{{ a.study.id }}#skinmap">skin dose map</a></dd>{% endif %}
+    </dl>
+    {% if has_role(user, 'physicist') %}<p style="margin-top:12px"><a class="btn secondary" href="/studies/{{ a.study.id }}/documents/new?alert={{ a.id }}">Create dose report or patient letter</a></p>{% endif %}
+  </div>
+  <div class="card">
+    <h2>Workflow</h2>
+    <dl class="kv">
+      <dt>Status</dt><dd>{{ status(a.status) }}</dd>
+      <dt>Acknowledged</dt><dd>{{ a.acknowledged_by or '—' }} {{ a.acknowledged_at or '' }}</dd>
+      <dt>Resolved</dt><dd>{{ a.resolved_by or '—' }} {{ a.resolved_at or '' }}</dd>
+      <dt>For</dt><dd>{{ (a.routed_to or 'physicist').replace(',', ' and ') }}s · {{ {'immediate': 'sent immediately', 'digest': 'in the daily digest', 'inapp': 'in the app only'}.get(a.delivery, 'by severity') }}</dd>
+      <dt>Outcome</dt><dd>{{ outcomes.get(a.outcome, '—') }}</dd>
+      <dt>Patient follow-up</dt><dd>{% if a.requires_followup %}{{ 'Completed' if a.followup_completed else 'Required — not yet documented' }}{% else %}Not required{% endif %}{% if a.requires_followup and has_role(user, 'physicist') %}
+        <form method="post" action="/alerts/{{ a.id }}/followup" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Skin follow-up template</button></form>{% endif %}</dd>
+    </dl>
+    <h2 style="margin-top:14px">Technologist's reason</h2>
+    <p>{{ reason_badge(a, reasons) }}</p>
+    {% if has_role(user, 'technologist') %}{{ reason_form(a, reasons, '/alerts/' ~ a.id) }}{% endif %}
+    {% if a.notes %}<h2 style="margin-top:14px">Notes</h2><pre class="msg small">{{ a.notes }}</pre>{% endif %}
+    {% if has_role(user, 'physicist') %}
+    <form method="post" style="margin-top:14px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="small muted">Add a note (who was informed, peak skin dose estimate, follow-up plan…)</label>
+      <textarea name="notes"></textarea>
+      {% if a.status != 'resolved' %}<label class="small muted">Outcome (needed to close; it tunes the rules)</label>
+      <select name="outcome"><option value="">Choose…</option>{% for k, l in outcomes.items() %}<option value="{{ k }}" {{ 'selected' if a.outcome == k }}>{{ l }}</option>{% endfor %}</select>{% endif %}
+      {% if a.requires_followup %}<p><label><input type="checkbox" name="followup_completed" value="1" {{ 'checked' if a.followup_completed }}> Patient follow-up completed</label></p>{% else %}<input type="hidden" name="followup_completed" value="">{% endif %}
+      <p>
+        {% if a.status == 'open' %}<button name="action" value="acknowledge">Acknowledge</button>{% endif %}
+        {% if a.status != 'resolved' %}<button name="action" value="resolve" class="secondary">Resolve</button>{% else %}<button name="action" value="reopen" class="secondary">Reopen</button>{% endif %}
+        <button name="action" value="note" class="secondary">Save note only</button>
+      </p>
+    </form>
+    {% if a.status == 'open' %}
+    <h2 style="margin-top:18px">Snooze</h2>
+    <form method="post" action="/alerts/{{ a.id }}/snooze" class="small" style="display:grid;gap:6px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="scope" aria-label="What to snooze"><option value="alert">This alert{{ ' and its group' if members }}</option>{% if a.rule and a.severity != 'critical' %}<option value="rule">The rule "{{ a.rule.name }}" everywhere</option><option value="rule_device">The rule on {{ a.study.device.label }} only</option>{% if a.study.standard_protocol %}<option value="rule_protocol">The rule for {{ a.study.standard_protocol.name }} only</option>{% endif %}{% endif %}</select>
+      <select name="days" aria-label="For how long">{% for d, l in [(1,'1 day'),(7,'1 week'),(14,'2 weeks'),(28,'4 weeks'),(90,'3 months')] %}<option value="{{ d }}" {{ 'selected' if d == 7 }}>{{ l }}</option>{% endfor %}</select>
+      <input name="reason" required maxlength="500" placeholder="Reason, e.g. known protocol change, review in 4 weeks">
+      <button class="secondary">Snooze</button>
+      <span class="muted">A rule snooze still records and counts alerts but does not deliver them. Critical alerts are never snoozed by a rule snooze.</span>
+    </form>{% endif %}
+    {% else %}<p class="muted small">Acknowledging and resolving alerts is done by a physicist.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

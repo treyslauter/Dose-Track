@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="noprint">
+<p class="small"><a href="/reports">All reports</a> · <a href="/reports/{{ rep.id }}/download">Download (HTML, print to PDF)</a> · <a href="#" id="print">Print</a></p>
+{% if msg %}<p class="badge st-resolved">{{ msg }}</p>{% endif %}
+{% if rep.status == 'draft' %}
+<div class="card" style="border-left:4px solid var(--warning)"><h2>Ready to sign</h2>
+<p class="small">Built {{ rep.generated_at.strftime('%Y-%m-%d %H:%M') }} from the database. Check the numbers, add your comments, then sign. Rebuild if data changed since.</p>
+<form method="post" action="/reports/{{ rep.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><textarea name="comments" rows="4" style="width:100%" placeholder="Physicist's comments and recommendations (part of the signed report)">{{ rep.comments or '' }}</textarea></p>
+<p><button name="action" value="comments" class="secondary">Save comments</button> <button name="action" value="rebuild" class="secondary">Rebuild from current data</button></p>
+<p><label>Type your full name to sign <input name="signer" size="28" autocomplete="off"></label>
+<label><input type="checkbox" name="confirm" value="1"> I reviewed this report</label> <button name="action" value="sign">Sign</button></p>
+</form></div>
+{% else %}
+<div class="card small">{{ 'Signed' if rep.status == 'signed' else 'Superseded (a later revision was signed)' }} by {{ rep.signed_by }} on {{ rep.signed_at.strftime('%Y-%m-%d %H:%M') }} · SHA-256 <code>{{ rep.sha256 }}</code>
+<form method="post" action="/reports/{{ rep.id }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="rebuild" class="secondary">Make a new revision</button></form></div>
+{% endif %}
+</div>
+<div class="report-doc">
+{% if body %}{{ body }}{% else %}{% include "_report_body.html" %}{% endif %}
+</div>
+{% set drl_rows = d.drl_updates|selectattr('kind', 'equalto', 'drl')|list if d.drl_updates else [] %}
+{% if rep.status == 'draft' and drl_rows %}
+<div class="card noprint" id="drl" style="margin-top:16px"><h2>Apply suggested reference levels</h2>
+<p class="small muted">Each button updates that exam's reference level now, recording the source. The alert rules and comparisons use the new value from then on.</p>
+<table><thead><tr><th>Exam</th><th>Quantity</th><th class="num">Current</th><th class="num">Suggested</th><th></th></tr></thead><tbody>
+{% for u in drl_rows %}<tr><td>{{ u.protocol }}</td><td>{{ u.quantity }} ({{ u.unit }})</td><td class="num">{{ u.current|fmt if u.current else '—' }}</td><td class="num">{{ u.proposed }}</td>
+<td><form method="post" action="/reports/drl-apply"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="rid" value="{{ rep.id }}"><input type="hidden" name="sp_id" value="{{ u.sp_id }}"><input type="hidden" name="field" value="{{ u.field }}"><input type="hidden" name="value" value="{{ u.proposed }}"><button class="secondary">Apply</button></form></td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+<script>document.getElementById('print').addEventListener('click', e => { e.preventDefault(); window.print(); });</script>
+{% endblock %}

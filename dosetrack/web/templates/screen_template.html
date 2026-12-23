@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Draw dose screen template{% endblock %}
+{% block content %}
+<p class="small"><a href="/screens">Dose screens</a> ›</p>
+<h1>Draw template <span class="muted small">{{ label }}</span></h1>
+<p class="muted">Pick a value on the right, set the unit shown on the screen, then drag a box around that number on the picture. Box the number only (not its label); for a column of numbers, one box around the whole column. Press <strong>Test read</strong> to see what the OCR reads, then <strong>Save template</strong>. Every later screen with this layout is read the same way.</p>
+<form id="tpl-form" method="post" action="/screens/{{ scr.id }}/template">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="regions" id="regions" value="{{ (tpl.regions if tpl else [])|tojson|forceescape }}">
+<div class="screen-editor">
+  <div><p class="arming" id="arming" role="status" aria-live="polite"></p>
+  <div class="screen-wrap" id="screen-wrap">
+    <img id="screen-img" src="/screens/{{ scr.id }}/image" alt="Dose screen image" draggable="false">
+    <div id="boxes"></div>
+  </div></div>
+  <div class="screen-side card">
+    <label>Type <select name="modality" id="modality"><option value="CT" {{ 'selected' if (tpl.modality if tpl else scr.modality) == 'CT' }}>CT</option><option value="XA" {{ 'selected' if (tpl.modality if tpl else scr.modality) == 'XA' }}>Fluoroscopy / IR</option></select></label>
+    <label>Template name <input name="label" value="{{ tpl.label if tpl else label }}" maxlength="128"></label>
+    <h3>1. Choose the value to box</h3>
+    <div id="field-pick" class="field-pick" role="radiogroup" aria-label="Value to draw a box around"></div>
+    <label class="small" id="unit-pick-wrap">Unit shown on the screen <select id="unit-pick"></select></label>
+    <h3>2. Boxes drawn</h3>
+    <div id="region-list" class="small"></div>
+    <p class="small muted" id="need"></p>
+    <div class="btns"><button type="button" class="secondary" id="test-btn">Test read</button> <button id="save-btn">Save template</button></div>
+    <div id="test-out" class="small"></div>
+  </div>
+</div>
+</form>
+<script id="field-spec" type="application/json">{{ fields|tojson }}</script>
+<script src="/static/screens.js"></script>
+{% endblock %}

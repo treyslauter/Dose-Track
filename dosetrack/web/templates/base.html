@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ brand }}{% endblock %} · {{ brand }}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%98%A2%3C/text%3E%3C/svg%3E">
+  <script src="/static/chart.umd.min.js"></script>
+  <script src="/static/charts.js"></script>
+  <script src="/static/onetap.js" defer></script>
+  <script src="/static/nav.js" defer></script>
+</head>
+<body>
+{% if user %}
+<header class="nav">
+  <a class="brand" href="/">☢ {{ brand }}</a>
+  {# v0.14.1: grouped menus so the physicist bar fits on one row #}
+  {% if user.role == 'technologist' %}
+    {% set navg = [("Dashboard", "/"), ("My scanners", "/tech"), ("My week", "/scorecard"), ("Prior dose check", "/tech/prior"), ("Alerts", "/alerts"), ("Studies", "/studies"), ("Protocol reference", "/protocols/standard")] %}
+  {% else %}
+    {% set phys = has_role(user, 'physicist') %}
+    {% set navg = ([("Sites overview", "/consult")] if user.role == 'consultant' else []) + [("Dashboard", "/")]
+      + ([("Review", "/review")] if phys else [])
+      + [("Alerts", [("/alerts", "Alerts", "Open alerts and their outcomes")]
+           + ([("/followups", "Skin follow-ups", "Patients with a follow-up plan")] if phys else [])
+           + [("/alerts/fatigue", "Alert load", "Alerts per 100 exams, fatigue"), ("/rules", "Alert rules", "Thresholds and who is told")]),
+         ("Exams", [("/studies", "Studies", "Every CT and fluoroscopy exam"), ("/patients", "Patients", "Cumulative dose per patient"), ("/documents", "Letters", "Patient and physician letters")]),
+         ("Analytics", [("/analytics", "Analytics", "Trends and distributions"), ("/benchmarks", "Benchmarks", "Reference levels, Leapfrog, ACR DIR"), ("/quality", "CT quality", "Noise and CMS1074"), ("/fleet", "Fleet & drift", "Scanner comparison and weekly drift"), ("/utilization", "Utilization", "Scanner and room use")]),
+         ("Protocols", [("/protocols", "Protocol mapping", "Map local names to standard exams"), ("/library", "Protocol library", "Protocols run, unused, duplicates")]
+           + ([("/protocol-changes", "Protocol changes", "Propose, approve, check before and after")] if phys else [])
+           + [("/simulator", "Dose simulator", "Predict the effect of a change")])]
+      + ([("QA & reports", [("/reports", "Reports", "Monthly and annual reports to sign"), ("/surveys", "Physics surveys", "Measured vs displayed dose"), ("/devices", "Devices", "Scanners, rooms, calibration"), ("/system/scanners", "Scanner data", "What each scanner sends, code aliases"), ("/screens", "Dose screens", "Units without a dose report: templates and OCR review"), ("/sites", "Sites", "De-identified roll-up across sites")]
+           + ([("/consult", "Sites overview", "Every hospital on this server, for the consultant")] if user.role != 'consultant' else []))] if phys
+         else [("Devices", "/devices")]) %}
+  {% endif %}
+  {# longest matching link is the active one #}
+  {% set ns = namespace(best='') %}
+  {% for label, target in navg %}{% for href in ([target] if target is string else target|map(attribute=0)|list) %}
+    {% if (path == href or (href != '/' and path.startswith(href ~ '/')) or (href != '/' and path.startswith(href) and path[href|length:href|length+1] in ['', '?'])) and href|length > ns.best|length %}{% set ns.best = href %}{% endif %}
+  {% endfor %}{% endfor %}
+  {% if user.role == 'technologist' and path.startswith('/tech/prior') %}{% set ns.best = '/tech/prior' %}{% endif %}
+  <nav class="tabs" aria-label="Main">
+  {% for label, target in navg %}
+    {% if target is string %}
+      <a href="{{ target }}" class="tab {{ 'active' if ns.best == target }}"{% if ns.best == target %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% else %}
+      {% set cur = target|selectattr(0, 'equalto', ns.best)|list %}
+      <div class="grp {{ 'active' if cur }}">
+        <button type="button" class="tab" aria-haspopup="true" aria-expanded="false">{{ label }}{% if cur and cur[0][1] != label %}<span class="sub">· {{ cur[0][1] }}</span>{% endif %}<i class="car"></i></button>
+        <div class="menu" role="menu">
+          {% for href, name, desc in target %}<a role="menuitem" href="{{ href }}" class="{{ 'active' if href == ns.best }}">{{ name }}<small>{{ desc }}</small></a>{% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  {% endfor %}
+  </nav>
+  {% if site_list %}<form method="post" action="/site" class="sitesel noprint" title="Show one hospital or all">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ path }}">
+    <select name="site" aria-label="Site"><option value="">All sites</option>
+      {% for s_ in site_list %}<option value="{{ s_ }}" {{ 'selected' if s_ == site }}>{{ s_ }}</option>{% endfor %}</select></form>{% endif %}
+  <nav class="tabs right" aria-label="Account">
+    <a href="/help" class="tab {{ 'active' if path.startswith('/help') }}" title="Help">Help</a>
+    <div class="grp end {{ 'active' if (path.startswith('/system') and not path.startswith('/system/scanners')) or path.startswith('/upload') or path.startswith('/users') or path.startswith('/settings') }}">
+      <button type="button" class="tab" aria-haspopup="true" aria-expanded="false"><span class="avatar">{{ (user.full_name or user.username)[:1]|upper }}</span><span class="uname">{{ user.username }}</span><i class="car"></i></button>
+      <div class="menu" role="menu">
+        <div class="who">{{ user.full_name or user.username }}<small>{{ user.role }}</small></div>
+        <a role="menuitem" href="/users">Account{% if has_role(user, 'admin') %} and users{% endif %}</a>
+        {% if has_role(user, 'physicist') %}<a role="menuitem" href="/system">System<small>Health, PACS link, updates, upload</small></a>
+        <a role="menuitem" href="/settings/organ-dose">Organ dose method</a>
+        <a role="menuitem" href="/system/consult">Consultant access<small>VPN sign-in, de-identified digest, activity</small></a>{% endif %}
+        <a role="menuitem" href="/logout">Sign out</a>
+      </div>
+    </div>
+  </nav>
+</header>
+{% endif %}
+<main>
+{% if health_problems and not path.startswith('/system/health') %}
+<div class="flash" style="background:#fff4e5;border-color:#f0b37e;border-left:4px solid {{ '#c62828' if health_problems|selectattr(0, 'equalto', 'fail')|list else '#ef6c00' }};color:inherit">
+  <a href="/system/health"><strong>{{ health_problems|length }} health check{{ 's' if health_problems|length > 1 }} need{{ '' if health_problems|length > 1 else 's' }} attention</strong></a>: {{ health_problems|map(attribute=1)|join(', ') }}
+</div>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

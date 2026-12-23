@@ -1,0 +1,70 @@
+{% macro sev(s) %}<span class="badge sev-{{ s }}">{{ s }}</span>{% endmacro %}
+{% macro status(s) %}<span class="badge st-{{ s }}">{{ s }}</span>{% endmacro %}
+{% macro mod(m) %}<span class="mod mod-{{ m }}">{{ m }}</span>{% endmacro %}
+
+{% macro dose_cell(s) -%}
+  {%- if s.modality == 'CT' -%}
+    DLP {{ s.dlp_total_mgycm|fmt }} mGy·cm · CTDIvol max {{ s.ctdivol_max_mgy|fmt }} mGy{% if s.effective_dose_msv %} · E≈{{ s.effective_dose_msv|fmt(2) }} mSv{% endif %}
+  {%- else -%}
+    Ka,r {{ s.rp_dose_total_gy|fmt }} Gy · KAP {{ s.dap_total_gycm2|fmt }} Gy·cm² · {{ (s.fluoro_time_s|minutes)|fmt(2) }} min
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro src_badge(s) -%}
+  {%- if s.dose_source == 'images' %} <span class="badge sev-notice" title="No dose report: CTDIvol from CT image headers, DLP estimated">from images</span>
+  {%- elif s.dose_source == 'ocr' %} <span class="badge {{ 'st-resolved' if s.dose_confirmed_at else 'sev-warning' }}" title="No dose report: read from the dose screen picture">{{ 'screen, confirmed' if s.dose_confirmed_at else 'screen, unconfirmed' }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro study_table(rows, show_patient=True) %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Date</th>{% if show_patient %}<th>Patient</th>{% endif %}<th>Mod</th><th>Study</th><th>Device</th>
+    <th class="num">Ka,r (Gy)</th><th class="num">KAP (Gy·cm²)</th><th class="num">Fluoro (min)</th>
+    <th class="num">DLP (mGy·cm)</th><th class="num">CTDIvol max (mGy)</th><th class="num">E est. (mSv)</th><th>Alerts</th></tr></thead>
+  <tbody>
+  {% for s in rows %}
+    <tr>
+      <td style="white-space:nowrap"><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%Y-%m-%d %H:%M') }}</a></td>
+      {% if show_patient %}<td><a href="/patients/{{ s.patient.id }}">{{ s.patient.name or '—' }}</a><div class="muted small">{{ s.patient.patient_id }}{% if s.patient_age_years is not none %} · {{ '%.0f'|format(s.patient_age_years) if s.patient_age_years >= 1 else '<1' }} y{% endif %}</div></td>{% endif %}
+      <td>{{ mod(s.modality) }}</td>
+      <td>{{ s.study_description or '—' }}{{ src_badge(s) }}<div class="muted small">{% if s.standard_protocol %}▸ {{ s.standard_protocol.name }} · {% endif %}{{ s.accession_number or '' }}</div></td>
+      <td>{{ s.device.label }}</td>
+      <td class="num">{{ s.rp_dose_total_gy|fmt }}</td>
+      <td class="num">{{ s.dap_total_gycm2|fmt }}</td>
+      <td class="num">{{ (s.fluoro_time_s|minutes)|fmt(2) }}</td>
+      <td class="num">{{ s.dlp_total_mgycm|fmt }}</td>
+      <td class="num">{{ s.ctdivol_max_mgy|fmt }}</td>
+      <td class="num">{{ s.effective_dose_msv|fmt(2) }}</td>
+      <td>{% for a in s.alerts|sort(attribute='severity') %}{% if loop.first %}{{ sev(a.severity) }}{% if s.alerts|length > 1 %} <span class="muted small">+{{ s.alerts|length - 1 }}</span>{% endif %}{% endif %}{% endfor %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="12" class="muted">No studies.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{% macro alert_table(rows, show_patient=True, reasons=None, groups=None) %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Raised</th><th>Severity</th><th>Alert</th>{% if show_patient %}<th>Patient</th>{% endif %}<th>Study</th>{% if reasons %}<th>Tech reason</th>{% endif %}<th>Status</th><th>Follow-up</th></tr></thead>
+  <tbody>
+  {% for a in rows %}
+  <tr>
+    <td style="white-space:nowrap">{{ a.created_at.strftime('%Y-%m-%d %H:%M') if a.created_at }}</td>
+    {% set g = (groups or {}).get(a.id) %}
+    <td>{{ sev(g[1] if g and g[1] != a.severity and ['notice','warning','critical'].index(g[1]) > ['notice','warning','critical'].index(a.severity) else a.severity) }}</td>
+    <td><a href="/alerts/{{ a.id }}">{{ a.title }}</a>{% if g %} <span class="badge" title="Other alerts on the same patient within 24 hours, closed together">+{{ g[0] }} related</span>{% endif %}
+      {% if a.snoozed_until and a.snoozed_until > now() %}<span class="badge st-acknowledged" title="{{ a.snooze_reason or '' }}">snoozed to {{ a.snoozed_until.strftime('%d %b') }}</span>{% endif %}
+      {% if a.routed_to %}<div class="muted small">For {{ a.routed_to.replace(',', ' and ') }}s{% if a.delivery %} · {{ {'immediate': 'sent immediately', 'digest': 'daily digest', 'inapp': 'in the app'}[a.delivery] }}{% endif %}{% if a.outcome %} · {{ {'appropriate': 'no action needed', 'action': 'action taken', 'false_alarm': 'false alarm'}[a.outcome] }}{% endif %}</div>{% endif %}</td>
+    {% if show_patient %}<td><a href="/patients/{{ a.patient.id }}">{{ a.patient.name or a.patient.patient_id }}</a><div class="muted small">{{ a.patient.patient_id }}</div></td>{% endif %}
+    <td><a href="/studies/{{ a.study.id }}">{{ a.study.study_datetime.strftime('%Y-%m-%d') }}</a> {{ mod(a.study.modality) }}<div class="muted small">{{ a.study.study_description or '' }}</div></td>
+    {% if reasons %}<td>{% if a.reason_code %}<span class="small">{{ reasons.get(a.reason_code, a.reason_code) }}</span>{% if a.reason_text %}<div class="muted small">{{ a.reason_text }}</div>{% endif %}{% else %}<span class="muted small">—</span>{% endif %}</td>{% endif %}
+    <td>{{ status(a.status) }}</td>
+    <td>{% if a.requires_followup %}{% if a.followup_completed %}<span class="badge st-resolved">done</span>{% else %}<span class="badge sev-critical">required</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">No alerts.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}

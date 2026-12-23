@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}CT quality: CMS1074{% endblock %}
+{% block content %}
+<h1>CT quality</h1>
+{% include "_quality_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+  <div class="grid g4">
+    <div class="card tile"><div class="label">Out-of-range rate</div><div class="value">{{ '%.1f'|format(rep.rate) ~ ' %' if rep.rate is not none else '—' }}</div><div class="sub">lower is better</div></div>
+    <div class="card tile"><div class="label">Out of range (numerator)</div><div class="value">{{ rep.num }}</div></div>
+    <div class="card tile"><div class="label">Scored exams (denominator)</div><div class="value">{{ rep.den }}</div></div>
+    <div class="card tile"><div class="label">Not scored yet</div><div class="value">{{ rep.status.get('incomplete', 0) }}</div><div class="sub">{{ rep.status.get('excluded', 0) }} excluded (under 18 or full body)</div></div>
+  </div>
+<div class="card">
+  <h2>CMS1074: excessive dose or inadequate image quality in adult CT</h2>
+  <form class="filters" method="get">
+    <input type="date" name="date_from" value="{{ d1 }}"> – <input type="date" name="date_to" value="{{ d2 }}">
+    <select name="device"><option value="">All CT scanners</option>
+      {% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if device == d.id|string }}>{{ d.label }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="secondary">Show</button>
+    {% if has_role(user, 'physicist') %}<a class="btn secondary" href="/quality/cms1074.csv?date_from={{ d1 }}&date_to={{ d2 }}&device={{ device }}">Export exams (CSV)</a>{% endif %}
+  </form>
+  <p class="small muted">An exam is out of range when its size-adjusted DLP or its global noise is at or above the category threshold (<a href="{{ spec_url }}" target="_blank" rel="noopener">CMS1074v3 specification</a>). This is an internal estimate for finding problems before reporting: for submission CMS requires the category, noise and size-adjusted dose to come from the measure's translation software, with categories assigned from ICD-10 and CPT codes. Here the category comes from the standard protocol (or a physicist's choice on the exam), and noise is measured by DoseTrack on retrieved images.</p>
+  {% if rep.incomplete_reasons %}<p class="small"><strong>Why exams are not scored:</strong> {% for r, n in rep.incomplete_reasons %}{{ r }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.
+  {% if rep.incomplete_reasons|selectattr(0, 'equalto', 'global noise (needs CT images)')|list %}Turn on image retrieval (DOSETRACK_PACS_FETCH_WED_IMAGES) or run <code>dosetrack wed-fetch</code> so noise can be measured.{% endif %}</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>By CT category</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Category</th><th class="num">Exams</th><th class="num">Out of range</th><th class="num">Rate</th><th class="num">Over dose threshold</th><th class="num">Over noise threshold</th><th class="num">Median size-adj. DLP</th><th class="num">Dose threshold</th><th class="num">Median noise (HU)</th><th class="num">Noise threshold</th></tr></thead>
+    <tbody>
+    {% for r in rep.rows %}
+      <tr><td>{{ r.name }} <span class="muted small">{{ r.code }}</span></td><td class="num">{{ r.den }}</td><td class="num">{{ r.num }}</td><td class="num {{ 'leap-bad' if r.rate >= 10 }}">{{ '%.1f'|format(r.rate) }} %</td><td class="num">{{ r.dose_fail }}</td><td class="num">{{ r.noise_fail }}</td><td class="num">{{ r.sadlp_median|fmt }}</td><td class="num">{{ r.dose_thr|fmt }}</td><td class="num">{{ '%.1f'|format(r.noise_median) }}</td><td class="num">{{ r.noise_thr|fmt }}</td></tr>
+    {% else %}<tr><td colspan="10" class="muted">No scored adult CT exams in this period.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+{% if rep.devices %}
+<div class="card">
+  <h2>By scanner</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Scanner</th><th class="num">Scored exams</th><th class="num">Out of range</th><th class="num">Rate</th></tr></thead>
+    <tbody>{% for d in rep.devices %}<tr><td>{{ d.name }}</td><td class="num">{{ d.den }}</td><td class="num">{{ d.num }}</td><td class="num">{{ '%.1f'|format(d.rate) }} %</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Recent out-of-range exams</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Exam</th><th>Scanner</th><th>Category</th><th class="num">Size-adj. DLP</th><th class="num">Noise (HU)</th><th>Why</th></tr></thead>
+    <tbody>
+    {% for s in failing %}
+      {% set c = cats.get(s.cms_category) %}
+      <tr><td><a href="/studies/{{ s.id }}#image-quality">{{ s.study_datetime.strftime('%Y-%m-%d') }}</a></td><td>{{ s.study_description or '—' }}</td><td>{{ s.device.label if s.device }}</td><td>{{ c.name if c }}</td>
+        <td class="num {{ 'leap-bad' if c and s.cms_size_adjusted_dlp and s.cms_size_adjusted_dlp >= c.dose_dlp }}">{{ s.cms_size_adjusted_dlp|fmt }}</td>
+        <td class="num {{ 'leap-bad' if c and s.global_noise_hu and s.global_noise_hu >= c.noise_hu }}">{{ '%.1f'|format(s.global_noise_hu) if s.global_noise_hu is not none else '—' }}</td>
+        <td class="small">{{ (s.cms_detail or '').split('. DLP')[0] }}</td></tr>
+    {% else %}<tr><td colspan="7" class="muted">None in this period.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

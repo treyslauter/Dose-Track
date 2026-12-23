@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Consultant digest #{{ d.id }}{% endblock %}
+{% block content %}
+<p><a href="/system/consult">← Consultant access and digest</a></p>
+<h1>Digest #{{ d.id }}: {{ 'sent' if d.sent else 'not sent' }}</h1>
+<p class="muted">Built {{ d.created_at.strftime('%Y-%m-%d %H:%M') }} ({{ d.trigger }}) for {{ d.period_from.strftime('%Y-%m-%d %H:%M') }} to {{ d.period_to.strftime('%Y-%m-%d %H:%M') }} · to {{ d.recipients }}{% if d.error %} · <span class="sev-text-critical">{{ d.error }}</span>{% endif %}</p>
+<div class="card"><p><strong>Subject:</strong> {{ d.subject }}</p>
+<pre style="white-space:pre-wrap;font-size:12.5px">{{ d.body }}</pre>
+<p class="small muted">SHA-256 of the body: <code>{{ d.sha256 }}</code>. This is exactly the text that was e-mailed.</p></div>
+{% endblock %}

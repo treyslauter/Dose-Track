@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Benchmarks: facility comparison{% endblock %}
+{% block content %}
+<h1>Benchmarking</h1>
+{% include "_bench_tabs.html" %}
+<div class="card">
+  <h2>CT dose by facility and scanner, against reference levels</h2>
+  <form class="filters" method="get">
+    <input type="date" name="date_from" value="{{ d1 }}"> – <input type="date" name="date_to" value="{{ d2 }}">
+    <select name="adults"><option value="1" {{ 'selected' if adults == '1' }}>Adults (18+)</option><option value="0" {{ 'selected' if adults != '1' }}>All ages</option></select>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  <p class="small muted">Median of each exam's highest CTDIvol, compared with the standard protocol's reference level (ACR accreditation values are seeded for routine head and abdomen/pelvis; add DIR national medians or local DRLs on each standard protocol). Facility comes from the Institution Name in the dose report.</p>
+  <div class="table-wrap"><table>
+  <thead><tr><th>Standard protocol / facility / scanner</th><th class="num">Exams</th><th class="num">CTDIvol median</th><th class="num">CTDIvol 75th</th><th class="num">DLP median</th><th class="num">SSDE median</th><th class="num">Reference CTDIvol</th><th class="num">Median ÷ reference</th></tr></thead>
+  <tbody>
+  {% for p in rows %}
+    <tr><th colspan="8" style="text-align:left">{{ p.protocol }} <span class="muted small">({{ p.n }} exams{% if p.drl_source %} · reference: {{ p.drl_source }}{% endif %})</span></th></tr>
+    {% for f in p.facilities %}
+      <tr><td>&nbsp;&nbsp;{{ f.facility }}</td><td class="num">{{ f.n }}</td><td class="num">{{ f.ctdivol_median|fmt }}</td><td class="num">{{ f.ctdivol_p75|fmt }}</td><td class="num">{{ f.dlp_median|fmt }}</td><td class="num">{{ f.ssde_median|fmt }}</td><td class="num">{{ p.drl_ctdivol|fmt if p.drl_ctdivol else '—' }}</td><td class="num {{ 'leap-bad' if f.ratio_drl and f.ratio_drl > 1 }}">{{ '%.2f'|format(f.ratio_drl) if f.ratio_drl else '—' }}</td></tr>
+      {% for d in f.devices %}<tr class="small"><td>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{{ d.device }}</td><td class="num">{{ d.n }}</td><td class="num">{{ d.ctdivol_median|fmt }}</td><td class="num">{{ d.ctdivol_p75|fmt }}</td><td class="num">{{ d.dlp_median|fmt }}</td><td class="num">{{ d.ssde_median|fmt }}</td><td></td><td class="num {{ 'leap-bad' if d.ratio_drl and d.ratio_drl > 1 }}">{{ '%.2f'|format(d.ratio_drl) if d.ratio_drl else '—' }}</td></tr>{% endfor %}
+    {% endfor %}
+  {% else %}<tr><td colspan="8" class="muted">No grouped CT exams in this period.</td></tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Benchmarks: ACR DIR export{% endblock %}
+{% block content %}
+<h1>Benchmarking</h1>
+{% include "_bench_tabs.html" %}
+<div class="card">
+  <h2>ACR Dose Index Registry</h2>
+  <p class="small">The ACR DIR receives your scanners' dose reports through the ACR's own gateway software (ACR Connect), which you install and point at PACS or at DoseTrack. Each exam is matched to a <strong>RadLex Playbook ID</strong> so it can be compared with national data. DoseTrack helps in two ways:</p>
+  <ul class="small">
+    <li>Give each standard protocol its RadLex Playbook ID (below). Exams grouped under it then carry the ID.</li>
+    <li>Download a de-identified, series-level CSV with the same dose fields as the DIR (CTDIvol, DLP, SSDE, size, phantom, scanner) for your own benchmarking or to check the mapping before submission. Patient ID and accession are replaced with one-way codes.</li>
+  </ul>
+  {% if has_role(user, 'physicist') %}
+  <form class="filters" method="get" action="/benchmarks/dir.csv">
+    <input type="date" name="date_from" value="{{ d1 }}"> – <input type="date" name="date_to" value="{{ d2 }}">
+    <select name="device"><option value="">All CT scanners</option>{% for d in devices %}<option value="{{ d.id }}">{{ d.label }}</option>{% endfor %}</select>
+    <button type="submit">Download CSV</button>
+  </form>
+  {% endif %}
+</div>
+<div class="card">
+  <h2>RadLex Playbook IDs on standard protocols</h2>
+  <table><thead><tr><th>Standard protocol</th><th>RPID</th><th>Leapfrog group</th></tr></thead><tbody>
+  {% for sp in stds %}<tr><td>{% if has_role(user, 'physicist') %}<a href="/protocols/standard/{{ sp.id }}">{{ sp.name }}</a>{% else %}{{ sp.name }}{% endif %}</td><td>{{ sp.radlex_rpid or '—' }}</td><td>{{ {'head':'routine head','abdomen_pelvis':'routine abdomen/pelvis'}.get(sp.registry_group, '') }}</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

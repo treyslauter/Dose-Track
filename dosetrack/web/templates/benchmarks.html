@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Benchmarks: Leapfrog pediatric CT{% endblock %}
+{% block content %}
+<h1>Benchmarking</h1>
+{% include "_bench_tabs.html" %}
+{% if msg %}<p class="flash">{{ msg }}</p>{% endif %}
+<div class="card">
+  <h2>Leapfrog Hospital Survey 8B: Pediatric CT radiation dose</h2>
+  <p class="small">Routine head and routine abdomen/pelvis CT, patients under 18, five age strata. Report the 25th, 50th and 75th percentile <strong>DLP</strong> (mGy·cm; head on the 16 cm phantom, abdomen/pelvis on the 32 cm) for each cell over the reporting period. Cells with fewer than 10 exams are not reported. Measure: NQF #2820.</p>
+  <form class="filters" method="get">
+    <select name="period">{% for label, a, b in periods %}<option value="{{ loop.index0 }}" {{ 'selected' if sel == loop.index0|string }}>{{ label }}</option>{% endfor %}</select>
+    <span class="muted small">or</span> <input type="date" name="date_from" value="{{ d1 if sel == 'custom' else '' }}"> – <input type="date" name="date_to" value="{{ d2 if sel == 'custom' else '' }}">
+    <button type="submit" class="secondary">Show</button>
+    <span class="spacer"></span>
+    <a class="btn secondary" href="/benchmarks/leapfrog.csv?period={{ sel }}&date_from={{ d1 }}&date_to={{ d2 }}">Download summary CSV</a>
+    {% if has_role(user, 'physicist') %}<a class="btn secondary" href="/benchmarks/leapfrog-exams.csv?period={{ sel }}&date_from={{ d1 }}&date_to={{ d2 }}">Exam-level CSV (pseudonymised)</a>{% endif %}
+  </form>
+  <p class="small muted">{{ d1 }} to {{ d2 }} · {{ rep.total }} pediatric exams in {{ n_grouped }} standard protocols flagged for the measure{% for k, v in rep.excluded.items() %} · {{ v }} excluded ({{ k }}){% endfor %}.
+  {% if rep.pct_above_overall is not none %} {{ '%.0f'|format(rep.pct_above_overall) }}% of exams are above the benchmark.{% endif %}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Exam</th><th>Age</th><th class="num">Exams</th><th class="num">DLP 25th</th><th class="num">DLP 50th</th><th class="num">DLP 75th</th><th class="num">Benchmark (75th)</th><th class="num">% above</th><th>Scanners</th></tr></thead>
+    <tbody>
+    {% for r in rep.rows %}<tr>
+      <td>{{ r.exam_label if loop.index0 % 5 == 0 else '' }}</td><td>{{ r.age_group }} y</td><td class="num">{{ r.n }}</td>
+      {% if r.reportable %}
+      <td class="num">{{ r.p25|fmt }}</td><td class="num {{ 'leap-bad' if r.median_over }}">{{ r.p50|fmt }}{% if r.median_over %} ▲{% endif %}</td><td class="num">{{ r.p75|fmt }}</td>
+      {% else %}<td colspan="3" class="muted small">fewer than 10 exams, not reported</td>{% endif %}
+      <td class="num">{{ r.benchmark|fmt if r.benchmark is not none else '—' }}</td>
+      <td class="num">{{ ('%.0f'|format(r.pct_above)) ~ '%' if r.pct_above is not none else '—' }}</td>
+      <td class="small">{{ r.devices|join(', ') }}{% if r.phantom_mismatch %} <span class="leap-bad" title="DLP reported on the other reference phantom">· {{ r.phantom_mismatch }} phantom mismatch</span>{% endif %}</td>
+    </tr>{% endfor %}
+    </tbody></table></div>
+  <p class="small muted">▲ median at or above the benchmark 75th percentile. Exams are counted from the standard protocols with a registry group: check them under <a href="/protocols/standard">Protocols › Standard protocols</a>, and approve pediatric scanner names on the <a href="/protocols">Protocols</a> page first.</p>
+</div>
+{% if has_role(user, 'physicist') %}
+<form method="post" action="/benchmarks/leapfrog/thresholds" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Benchmark values (75th percentile DLP, mGy·cm)</h2>
+  <p class="small muted">Leapfrog publishes the national benchmarks in its Hospital Survey scoring algorithm each cycle. Enter them here; leave blank to report percentiles without comparison.</p>
+  <table><thead><tr><th>Exam</th>{% for label, a, b in strata %}<th>{{ label }} y</th>{% endfor %}</tr></thead><tbody>
+  {% for exam, elabel, ph in exams %}<tr><td>{{ elabel }}</td>{% for label, a, b in strata %}{% set r = rep.rows | selectattr('exam', 'equalto', exam) | selectattr('age_group', 'equalto', label) | first %}<td><input name="bm|{{ exam }}|{{ label }}" type="number" step="any" style="width:90px" value="{{ r.benchmark if r.benchmark is not none else '' }}"></td>{% endfor %}</tr>{% endfor %}
+  </tbody></table>
+  <p><input name="source" placeholder="Source, e.g. Leapfrog 2026 scoring algorithm" style="width:360px"> <button type="submit">Save benchmarks</button></p>
+</form>
+{% endif %}
+{% endblock %}

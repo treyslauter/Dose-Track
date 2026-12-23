@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}CT quality: image noise{% endblock %}
+{% block content %}
+<h1>CT quality</h1>
+{% include "_quality_tabs.html" %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<div class="card">
+  <h2>Image noise by standard protocol</h2>
+  <form class="filters" method="get">
+    <select name="days">{% for d, l in [(90, 'Last 90 days'), (180, 'Last 6 months'), (365, 'Last 12 months'), (730, 'Last 2 years')] %}<option value="{{ d }}" {{ 'selected' if days == d }}>{{ l }}</option>{% endfor %}</select>
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  <p class="small muted">Global noise is measured on sample slices of each exam (standard deviation of HU in soft tissue, mode of the local noise map, after Christianson et al., AJR 2015), normalised to a 3 mm slice, best series. Each protocol can have a noise reference level: a target set by the physicist and radiologists for that exam. Exams more than {{ tol }} % noisier than the reference may be under-dosed; exams more than {{ tol }} % less noisy may be using more dose than the task needs. Showing noise next to dose keeps dose reduction honest.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Standard protocol</th><th class="num">Exams</th><th class="num">With noise</th><th class="num">Noise 25th</th><th class="num">Median</th><th class="num">75th</th><th class="num">Median SSDE</th><th class="num">Median DLP</th><th class="num">Reference (HU)</th><th class="num">Noisier</th><th class="num">Less noisy</th>{% if has_role(user, 'physicist') %}<th>Set reference</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.name }}{% if r.devices|length > 1 %}<div class="small muted">{% for d, med, n in r.devices %}{{ d }}: {{ '%.1f'|format(med) }} HU (n={{ n }}){{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
+        <td class="num">{{ r.n }}</td><td class="num">{{ r.n_noise }}</td>
+        <td class="num">{{ '%.1f'|format(r.noise_p25) if r.noise_p25 is not none else '—' }}</td>
+        <td class="num"><strong>{{ '%.1f'|format(r.noise_median) if r.noise_median is not none else '—' }}</strong></td>
+        <td class="num">{{ '%.1f'|format(r.noise_p75) if r.noise_p75 is not none else '—' }}</td>
+        <td class="num">{{ r.ssde_median|fmt }}</td><td class="num">{{ r.dlp_median|fmt }}</td>
+        <td class="num" title="{{ r.ref_source or '' }}">{{ '%.1f'|format(r.ref) if r.ref else '—' }}</td>
+        <td class="num {{ 'leap-bad' if r.high }}">{{ r.high if r.ref else '' }}</td><td class="num">{{ r.low if r.ref else '' }}</td>
+        {% if has_role(user, 'physicist') %}
+        <td><form method="post" action="/quality/noise" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sp_id" value="{{ r.id }}">
+          <input type="number" name="noise_ref_hu" step="0.1" min="1" max="200" style="width:5.5em" placeholder="HU" aria-label="Noise reference for {{ r.name }}">
+          <button type="submit" name="action" value="set" class="secondary small">Set</button>
+          <button type="submit" name="action" value="median" class="secondary small" title="Use this protocol's facility median (needs 10 exams)">Use median</button>
+          {% if r.ref %}<button type="submit" name="action" value="clear" class="secondary small">Clear</button>{% endif %}
+        </form></td>{% endif %}
+      </tr>
+    {% else %}<tr><td colspan="12" class="muted">No CT exams grouped under standard protocols in this period.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

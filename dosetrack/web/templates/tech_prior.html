@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev, mod, dose_cell %}
+{% block title %}Prior dose check{% endblock %}
+{% block content %}
+<h1>Prior dose check</h1>
+<form method="get" action="/tech/prior" style="display:flex;gap:6px;margin-bottom:12px"><input name="q" value="{{ q }}" placeholder="MRN or name" required><button>Search</button></form>
+{% if matches %}
+<div class="card"><table><tbody>{% for p in matches %}<tr><td><a href="/tech/prior?pid={{ p.id }}">{{ p.name or '—' }}</a></td><td>{{ p.patient_id }}</td></tr>{% endfor %}</tbody></table></div>
+{% elif q and not patient %}<p class="muted">No patient found.</p>{% endif %}
+{% if patient %}
+<div class="card">
+  <h2>{{ patient.name or '—' }} · {{ patient.patient_id }}</h2>
+  <p><span class="badge {{ 'sev-critical' if info.level == 'high' else ('sev-warning' if info.level == 'elevated' else 'st-resolved') }}">{{ info.level }}</span> {{ info.advice }}</p>
+  <div class="grid g4">
+    <div class="tile"><div class="label">Fluoro Ka,r, last 60 days</div><div class="value">{{ info.kar60|fmt }} Gy</div><div class="sub">{{ info.n60 }} procedure(s)</div></div>
+    <div class="tile"><div class="label">Est. peak skin dose, 60 days (summed)</div><div class="value">{{ info.psd60|fmt }} Gy</div><div class="sub">assumes the peaks overlap</div></div>
+    <div class="tile"><div class="label">Fluoro Ka,r, 12 months</div><div class="value">{{ info.kar365|fmt }} Gy</div><div class="sub">{{ info.n365 }} procedure(s) · PSD sum {{ info.psd365|fmt }} Gy</div></div>
+    <div class="tile"><div class="label">CT, 12 months</div><div class="value">{{ info.nct }}</div><div class="sub">E≈{{ info.e365|fmt(2) }} mSv (estimate)</div></div>
+  </div>
+  {% if info.followups %}<p class="small" style="margin-top:10px"><strong>Open follow-ups:</strong> {% for a in info.followups %}<a href="/alerts/{{ a.id }}">{{ a.title }}</a>{{ '; ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% if info.last_xa %}
+  <h2 style="margin-top:14px">Recent fluoroscopy</h2>
+  <table><thead><tr><th>Date</th><th>Procedure</th><th>Dose</th><th>Peak skin dose location</th></tr></thead><tbody>
+  {% for s in info.last_xa %}<tr><td><a href="/studies/{{ s.id }}">{{ s.study_datetime.strftime('%Y-%m-%d') }}</a></td><td>{{ s.procedure_name or s.study_description or '—' }}</td><td class="small">{{ dose_cell(s) }}{% if s.psd_gy %} · PSD≈{{ s.psd_gy|fmt }} Gy{% endif %}</td>
+    <td class="small">{% if s.id in info.maps %}{{ info.maps[s.id] or '—' }} · <a href="/studies/{{ s.id }}#skinmap">map</a>{% else %}—{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+  <p class="muted small" style="margin-top:10px">Thresholds: high = estimated peak skin dose ≥ 3 Gy or Ka,r ≥ 5 Gy in 60 days (NCRP 168 levels); elevated = PSD ≥ 1 Gy or Ka,r ≥ 2 Gy in 60 days, or PSD ≥ 5 Gy in 12 months.</p>
+</div>
+{% endif %}
+{% endblock %}

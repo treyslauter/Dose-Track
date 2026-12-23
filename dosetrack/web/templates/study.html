@@ -1,0 +1,286 @@
+{% extends "base.html" %}
+{% from "_macros.html" import sev, status, mod %}
+{% block title %}Study {{ s.accession_number or s.id }}{% endblock %}
+{% block content %}
+<h1>{{ mod(s.modality) }} {{ s.study_description or 'Study' }} <span class="muted small">{{ s.study_datetime.strftime('%Y-%m-%d %H:%M') }}</span></h1>
+{% if s.dose_source == 'images' %}<div class="card data-issues"><strong>Dose from CT image headers.</strong> This scanner sent no dose report: CTDIvol, kV, mA and pitch come from the image headers, and DLP is estimated as CTDIvol × reconstructed scan range (overranging not included, so usually a little low). Where the header has no CTDI phantom, 16 cm is assumed for head scans and 32 cm otherwise (shown per series under report items). If a dose report arrives later it replaces these values.</div>
+{% elif s.dose_source == 'ocr' %}<div class="card data-issues"><strong>Dose read from the dose screen picture{% if not s.dose_confirmed_at %} — unconfirmed{% endif %}.</strong>
+{% if s.dose_confirmed_at %}Checked and confirmed by {{ s.dose_confirmed_by }} on {{ s.dose_confirmed_at.strftime('%Y-%m-%d') }}.{% else %}Values were read by OCR with a physicist's template and have not been checked yet.{% endif %}
+{% set scr_id = (s.extras or {}).get('OCR:screen_id') %}{% if scr_id and has_role(user, 'physicist') %} <a href="/screens/{{ scr_id|int }}">{{ 'Open screen record' if s.dose_confirmed_at else 'Check against the picture and confirm' }}</a>{% endif %}</div>{% endif %}
+{% if s.data_issues %}<div class="card data-issues"><strong>Check these values from the dose report.</strong> They are stored as received and still checked by the alert rules.
+<ul class="small" style="margin:6px 0 0">{% for i in s.data_issues[:6] %}<li>{{ i.msg }}{% if i.n %} <span class="muted">({{ i.n }} series or runs)</span>{% endif %}</li>{% endfor %}{% if s.data_issues|length > 6 %}<li class="muted">and {{ s.data_issues|length - 6 }} more</li>{% endif %}</ul>
+{% if has_role(user, 'physicist') %}<p class="small" style="margin:6px 0 0"><a href="/studies/{{ s.id }}/report">Report contents</a> · <a href="/system/scanners/{{ s.device_id }}">{{ s.device.label }} data</a></p>{% endif %}</div>{% endif %}
+
+<div class="grid g3">
+  <div class="card">
+    <h2>Patient</h2>
+    <dl class="kv">
+      <dt>Name</dt><dd><a href="/patients/{{ s.patient.id }}">{{ s.patient.name or '—' }}</a></dd>
+      <dt>Patient ID</dt><dd>{{ s.patient.patient_id }}</dd>
+      <dt>Sex / age</dt><dd>{{ s.patient.sex or '—' }} / {{ s.patient_age_years|fmt(3) }} y</dd>
+      <dt>Weight</dt><dd>{{ s.patient_weight_kg|fmt(3) }} kg</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Study</h2>
+    <dl class="kv">
+      <dt>Accession</dt><dd>{{ s.accession_number or '—' }}</dd>
+      <dt>Standard protocol</dt><dd>{% if s.standard_protocol %}<a href="/studies?protocol={{ s.standard_protocol.id }}">{{ s.standard_protocol.name }}</a>{% elif s.protocol_mapping %}<a href="/protocols?q={{ s.protocol_mapping.normalized|urlencode }}&status=all">not yet grouped</a>{% else %}—{% endif %}</dd>
+      <dt>Device</dt><dd>{{ s.device.label }} <span class="muted small">{{ s.device.manufacturer or '' }} {{ s.device.model or '' }}</span></dd>
+      <dt>Operator</dt><dd>{{ s.operator or '—' }}</dd>
+      <dt>Physician</dt><dd>{{ s.performing_physician or '—' }}</dd>
+      <dt>Study UID</dt><dd class="small" style="word-break:break-all">{{ s.study_instance_uid }}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Dose totals</h2>
+    <dl class="kv">
+    {% if s.modality == 'CT' %}
+      <dt>DLP total</dt><dd>{{ s.dlp_total_mgycm|fmt }} mGy·cm</dd>
+      <dt>CTDIvol max</dt><dd>{{ s.ctdivol_max_mgy|fmt }} mGy</dd>
+      <dt>CTDIvol summed</dt><dd>{{ s.ctdivol_sum_mgy|fmt }} mGy{% if s.monitoring_ctdivol_mgy %} <span class="muted small">(excludes {{ s.monitoring_ctdivol_mgy|fmt }} mGy of bolus-tracking scans)</span>{% endif %}</dd>
+      <dt>Image noise</dt><dd>{% if s.global_noise_hu is not none %}<strong>{{ '%.1f'|format(s.global_noise_hu) }} HU</strong> <span class="muted small">(3 mm{% if noise %}, reference {{ noise.ref }} HU{% endif %})</span>{% else %}<span class="muted small">not measured yet</span>{% endif %}</dd>
+      <dt>SSDE max</dt><dd>{{ s.ssde_max_mgy|fmt }} mGy{% if s.wed_cm %} <span class="muted small">(patient {{ s.wed_cm }} cm, {{ {'rdsr':'from scanner','image-body':'measured on image','image-head':'measured on image'}.get(s.wed_source, s.wed_source) }})</span>{% else %} <span class="muted small">(no patient size yet)</span>{% endif %}</dd>
+      <dt>Effective dose</dt><dd>≈ {{ s.effective_dose_msv|fmt(2) }} mSv <span class="muted small">(estimate, DLP × k)</span></dd>
+      <dt>Series</dt><dd>{{ s.event_count }}</dd>
+    {% else %}
+      <dt>Ka,r total</dt><dd><strong>{{ s.rp_dose_total_gy|fmt }} Gy</strong>{% if (s.plane_count or 1) > 1 %} <span class="muted small">(max plane {{ s.rp_dose_max_plane_gy|fmt }})</span>{% endif %}</dd>
+      <dt>Est. peak skin dose</dt><dd><strong>{{ s.psd_gy|fmt }} Gy</strong> <span class="muted small">(skin dose map)</span></dd>
+      <dt>KAP total</dt><dd>{{ s.dap_total_gycm2|fmt }} Gy·cm²</dd>
+      <dt>Fluoro time</dt><dd>{{ (s.fluoro_time_s|minutes)|fmt(3) }} min</dd>
+      <dt>Fluoro / acq. Ka,r</dt><dd>{{ s.fluoro_rp_dose_gy|fmt }} / {{ s.acq_rp_dose_gy|fmt }} Gy</dd>
+      <dt>Frames</dt><dd>{{ s.frames_total if s.frames_total is not none else '—' }}</dd>
+      <dt>Planes · events</dt><dd>{{ s.plane_count or '—' }} · {{ s.event_count }}</dd>
+      <dt>Ref. point</dt><dd class="small">{{ s.reference_point_definition or '—' }}</dd>
+    {% endif %}
+    </dl>
+  </div>
+</div>
+
+{% if s.alerts %}
+<div class="card">
+  <h2>Alerts</h2>
+  <table><tbody>
+  {% for a in s.alerts %}
+    <tr><td>{{ sev(a.severity) }}</td><td><a href="/alerts/{{ a.id }}">{{ a.title }}</a></td><td>{{ status(a.status) }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
+
+{% if skin_map %}
+<div class="card">
+  <h2>Skin dose map <span class="muted small">estimate</span></h2>
+  <p class="small">Peak <strong>{{ skin_map.psd_gy|fmt }} Gy</strong>{% if skin_map.peak_location %}, {{ skin_map.peak_location }}{% endif %}.
+    Surface of a {{ '%.0f'|format(skin_map.phantom.a_cm * 2) }} × {{ '%.0f'|format(skin_map.phantom.b_cm * 2) }} cm elliptical phantom, unrolled: left edge and right edge are both the front midline, the middle is the back. Head is at the top.</p>
+  <div class="skin-wrap"><canvas id="skinmap" role="img" aria-label="Skin dose map, peak {{ skin_map.psd_gy|fmt }} Gy"></canvas><div id="skintip" class="skin-tip" hidden></div></div>
+  <div id="skinlegend" class="skin-legend"></div>
+  {% if skin_map.overrides and skin_map.original %}
+  <p class="small"><strong>Corrected</strong> by {{ skin_map.adjusted_by }} on {{ skin_map.adjusted_at }}{% if skin_map.adjust_reason %} ({{ skin_map.adjust_reason }}){% endif %}. Automatic estimate was {{ skin_map.original.psd_gy|fmt }} Gy{% if skin_map.original.peak_location %}, {{ skin_map.original.peak_location }}{% endif %}.</p>
+  {% endif %}
+  <details class="small" style="margin-top:8px"><summary>How this was estimated ({{ skin_map.events_used }} events, geometry complete for {{ ((skin_map.geometry_complete or 0) * 100)|round|int }}%)</summary>
+    <p>Each event's Ka,r is moved from the reference point to the skin with the inverse-square law, multiplied by backscatter {{ skin_map.phantom.bsf }}, tissue/air ratio {{ skin_map.phantom.f }} and table transmission {{ skin_map.phantom.table }} (beams from below), and laid on the skin cells inside the beam using the gantry angles, table position and field size (KAP ÷ Ka,r).</p>
+    <ul>{% for n in skin_map.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+  </details>
+  {% if has_role(user, 'physicist') %}
+  {% set o = skin_map.overrides or {} %}{% set L = skin_fields.labels %}
+  <details id="skin-adjust" class="small" style="margin-top:8px" {{ 'open' if skin_error }}><summary>Correct patient size, position or attenuation</summary>
+    {% if skin_error %}<p class="leap-bad">{{ skin_error }}</p>{% endif %}
+    <p class="muted">Leave a box empty to keep the automatic value shown in grey. The map and peak skin dose are recalculated; the automatic estimate is kept and every change is recorded in the audit log.</p>
+    <form method="post" action="/studies/{{ s.id }}/skindose">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form-grid">
+        <label>Phantom</label><select name="phantom"><option value="">Automatic ({{ (skin_map.original or {}).phantom or skin_map.phantom.type or 'trunk' }})</option><option value="trunk" {{ 'selected' if o.phantom == 'trunk' }}>Trunk</option><option value="head" {{ 'selected' if o.phantom == 'head' }}>Head</option></select>
+        <label>Patient position</label><select name="orientation"><option value="">Automatic (head first, supine)</option>{% for k, v in skin_fields.orientations.items() %}<option value="{{ k }}" {{ 'selected' if o.orientation == k }}>{{ v }}</option>{% endfor %}</select>
+        <label>{{ L.weight_kg }}</label><input name="weight_kg" type="number" step="any" value="{{ o.weight_kg if o.weight_kg is defined else '' }}" placeholder="{{ s.patient_weight_kg|fmt if s.patient_weight_kg else '73 (assumed)' }}">
+        <label>{{ L.width_cm }}</label><input name="width_cm" type="number" step="any" value="{{ o.width_cm if o.width_cm is defined else '' }}" placeholder="{{ '%.1f'|format((skin_map.original.a_cm if skin_map.original else skin_map.phantom.a_cm) * 2) }}">
+        <label>{{ L.thickness_cm }}</label><input name="thickness_cm" type="number" step="any" value="{{ o.thickness_cm if o.thickness_cm is defined else '' }}" placeholder="{{ '%.1f'|format((skin_map.original.b_cm if skin_map.original else skin_map.phantom.b_cm) * 2) }}">
+        <label>{{ L.offset_vertical_cm }}</label><input name="offset_vertical_cm" type="number" step="any" value="{{ o.offset_vertical_cm if o.offset_vertical_cm is defined else '' }}" placeholder="0 (isocenter at the patient's centre)">
+        <label>{{ L.offset_lateral_cm }}</label><input name="offset_lateral_cm" type="number" step="any" value="{{ o.offset_lateral_cm if o.offset_lateral_cm is defined else '' }}" placeholder="0">
+        <label>{{ L.offset_longitudinal_cm }}</label><input name="offset_longitudinal_cm" type="number" step="any" value="{{ o.offset_longitudinal_cm if o.offset_longitudinal_cm is defined else '' }}" placeholder="0">
+        <label>{{ L.table_transmission }}</label><input name="table_transmission" type="number" step="any" value="{{ o.table_transmission if o.table_transmission is defined else '' }}" placeholder="0.8">
+        <label>{{ L.backscatter }}</label><input name="backscatter" type="number" step="any" value="{{ o.backscatter if o.backscatter is defined else '' }}" placeholder="1.3">
+        <label>Table movement direction</label><select name="table_sign"><option value="">As reported</option><option value="-1" {{ 'selected' if o.table_sign == -1 }}>Reversed (this room's table moves the other way)</option></select>
+        <label>Reason</label><input name="reason" value="{{ skin_map.adjust_reason or '' }}" placeholder="e.g. patient was prone; measured thickness on CT">
+      </div>
+      <p><button name="action" value="apply">Recalculate</button>{% if skin_map.overrides %} <button name="action" value="reset" class="secondary">Reset to automatic estimate</button>{% endif %}</p>
+    </form>
+    {% if skin_history %}<p class="muted">Recent corrections:</p><ul>{% for h in skin_history %}<li>{{ h.at }} {{ h.username }}: {{ 'reset' if h.action == 'skindose_reset' else 'corrected' }}{% set d = h.detail|fromjson %}{% if d %}, PSD {{ d.before.psd_gy|fmt }} → {{ d.after.psd_gy|fmt }} Gy{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+
+
+{% if s.modality == 'CT' %}
+<div class="card" id="image-quality">
+  <h2>Image quality and CMS1074</h2>
+  <div class="grid g2">
+  <div>
+    <dl class="kv">
+      <dt>Global noise</dt><dd>{% if s.global_noise_hu is not none %}<strong>{{ '%.1f'|format(s.global_noise_hu) }} HU</strong> <span class="muted small">best series, normalised to 3 mm</span>{% else %}<span class="muted">not measured</span> <span class="small muted">(needs CT images from PACS)</span>{% endif %}</dd>
+      {% if noise %}<dt>Protocol reference</dt><dd><span class="iq-{{ noise.state }}">{{ noise.label }}</span> <span class="muted small">({{ noise.ref }} HU, range {{ noise.lo }}–{{ noise.hi }})</span></dd>
+      {% elif s.global_noise_hu is not none %}<dt>Protocol reference</dt><dd class="muted small">No noise reference set for this protocol (<a href="/quality/noise">set one</a>)</dd>{% endif %}
+      <dt>Patient diameter</dt><dd>{% if s.effective_diameter_cm %}{{ s.effective_diameter_cm }} cm effective <span class="muted small">({{ {'rdsr':'from scanner','manual':'physicist correction'}.get(s.effective_diameter_source, 'measured on image') }})</span>{% elif s.wed_cm %}{{ s.wed_cm }} cm water-equivalent{% else %}—{% endif %}</dd>
+    </dl>
+    {% if noise_rows %}
+    <table class="small"><thead><tr><th>Series measured</th><th class="num">Images</th><th class="num">Slice (mm)</th><th class="num">Mean noise</th><th class="num">At 3 mm</th></tr></thead><tbody>
+    {% for uid, r in noise_rows %}<tr><td>{{ r.desc or uid[-12:] }}{% if r.kernel %} <span class="muted">{{ r.kernel }}</span>{% endif %}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.slice_mm|fmt if r.slice_mm else '—' }}</td><td class="num">{{ r.mean }}</td><td class="num">{% if loop.first %}<strong>{{ r.noise_3mm }}</strong>{% else %}{{ r.noise_3mm }}{% endif %}</td></tr>{% endfor %}
+    </tbody></table>{% endif %}
+  </div>
+  <div>
+    <dl class="kv">
+      <dt>CT category</dt><dd>{{ cms_cat.name if cms_cat else '—' }} {% if s.cms_category_source %}<span class="muted small">({{ 'set by physicist' if s.cms_category_source == 'manual' else 'from standard protocol' }})</span>{% endif %}</dd>
+      <dt>Size-adjusted DLP</dt><dd>{{ s.cms_size_adjusted_dlp|fmt }}{% if cms_cat and cms_cat.dose_dlp %} <span class="muted small">threshold {{ cms_cat.dose_dlp|fmt }}</span>{% endif %}</dd>
+      {% if cms_cat and cms_cat.noise_hu %}<dt>Noise threshold</dt><dd>{{ cms_cat.noise_hu|fmt }} HU</dd>{% endif %}
+      <dt>Result</dt><dd><span class="badge {{ {'pass':'st-resolved','fail':'sev-critical','incomplete':'sev-warning','excluded':'st-acknowledged'}.get(s.cms_status, 'sev-warning') }}">{{ {'pass':'in range','fail':'out of range'}.get(s.cms_status, s.cms_status or 'not scored') }}</span></dd>
+    </dl>
+    <p class="small muted">{{ s.cms_detail or '' }}</p>
+    {% if has_role(user, 'physicist') %}
+    <form method="post" action="/studies/{{ s.id }}/cms-category" class="inline-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select name="cms_category" aria-label="CMS1074 category for this exam"><option value="">Use the standard protocol's category</option>{% for code, name in cms_choices %}<option value="{{ code }}" {{ 'selected' if s.cms_category_source == 'manual' and s.cms_category == code }}>{{ name }}</option>{% endfor %}</select>
+      <button type="submit" class="secondary">Set category</button>
+    </form>{% endif %}
+  </div>
+  </div>
+  <p class="small muted">Internal estimate of the CMS1074 measure: official reporting needs the measure's translation software. See <a href="/quality">CT quality</a>. <a class="btn secondary" href="/simulator?study={{ s.id }}">Simulate changes</a></p>
+</div>
+{% endif %}
+{% if s.modality == 'CT' %}
+<div class="card" id="organ-dose">
+  {% set od = s.organ_doses %}
+  {% set ms = (od.methods if od and od.methods else {}) %}
+  <h2>Organ doses <span class="muted small">estimate{% if od and od.selected_method %} · {{ {'icrp-ref': 'ICRP reference phantoms (Lee 2011)', 'turner2011': 'Turner 2011', 'duke': 'Duke XCAT'}[od.selected_method] }}{% endif %}</span>
+    <a class="small" href="/settings/organ-dose" style="float:right;font-weight:400">Methods and default</a></h2>
+  {% if od %}
+  {% if od.fallback_reason %}<p class="small" style="color:var(--warning-text, #8a5a00)">{{ od.fallback_reason }}</p>{% endif %}
+  <p class="small">ICRP 103 effective dose <strong>{{ od.effective_dose_msv|fmt(2) }} mSv</strong> (± {{ od.uncertainty_pct }}%) from organ doses · DLP × k method: {{ s.effective_dose_msv|fmt(2) }} mSv · ranges: {{ od.regions|map('replace', 'abdpel', 'abdomen-pelvis')|join(', ') }}.</p>
+  {% set ou = od.organ_unc_pct or {} %}
+  {% set fb = od.fallback_organs or [] %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Organ</th><th class="num">Dose (mGy)</th><th class="num">Range</th><th></th></tr></thead>
+    <tbody>{% for k, label, v in organs[:14] %}{% set u = ou.get(k, od.uncertainty_pct) %}<tr><td>{{ label }}{% if k in fb %} <span class="muted small" title="No coefficient in the chosen method: ICRP reference value">(ICRP)</span>{% endif %}</td><td class="num">{{ v|fmt }}</td><td class="num muted">{{ (v * [0, 1 - u / 100]|max)|fmt }}–{{ (v * (1 + u / 100))|fmt }} <span class="small">(±{{ u }}%)</span></td>
+      <td style="width:36%"><div style="height:8px;border-radius:0 4px 4px 0;background:var(--series-1);width:{{ (100 * v / organs[0][2])|round(1) }}%"></div></td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if organs|length > 14 %}<details class="small"><summary>All {{ organs|length }} organs</summary><table>{% for k, label, v in organs[14:] %}<tr><td>{{ label }}{% if k in fb %} (ICRP){% endif %}</td><td class="num">{{ v|fmt }} mGy</td></tr>{% endfor %}</table></details>{% endif %}
+  {% if ms %}
+  <details class="small" style="margin-top:8px" open><summary><strong>Compare methods</strong></summary>
+    {% set keys = ['icrp-ref', 'turner2011', 'duke'] %}
+    {% set show = ['lung', 'breast', 'heart', 'liver', 'stomach', 'kidneys', 'pancreas', 'spleen', 'colon', 'bladder', 'thyroid', 'red_marrow', 'ovaries', 'testes'] %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Organ (mGy)</th>{% for k in keys %}<th class="num" style="{{ 'background:color-mix(in srgb, var(--series-1) 12%, transparent)' if od.selected_method == k }}">{{ {'icrp-ref': 'ICRP ref. (Lee 2011)', 'turner2011': 'Turner 2011', 'duke': 'Duke XCAT'}[k] }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for o in show %}{% if ms.values()|selectattr('organs_mgy')|map(attribute='organs_mgy')|selectattr(o)|list %}
+        <tr><td>{{ organ_labels.get(o, o) }}</td>{% for k in keys %}{% set m = ms.get(k) %}<td class="num" style="{{ 'background:color-mix(in srgb, var(--series-1) 12%, transparent)' if od.selected_method == k }}">{% if m and m.available and m.organs_mgy.get(o) is not none %}{{ m.organs_mgy[o]|fmt }}{% if o in (m.fallback_organs or []) %}<span class="muted">*</span>{% else %} <span class="muted small">±{{ (m.organ_unc_pct or {}).get(o, m.uncertainty_pct) }}%</span>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>{% endfor %}</tr>
+      {% endif %}{% endfor %}
+        <tr><td><strong>Effective dose (mSv)</strong></td>{% for k in keys %}{% set m = ms.get(k) %}<td class="num" style="{{ 'background:color-mix(in srgb, var(--series-1) 12%, transparent)' if od.selected_method == k }}" title="{{ m.effective_source if m else '' }}">{% if m and m.effective_dose_msv is not none %}<strong>{{ m.effective_dose_msv|fmt(2) }}</strong>{% else %}<span class="muted">–</span>{% endif %}</td>{% endfor %}</tr>
+        <tr><td class="muted">Available</td>{% for k in keys %}{% set m = ms.get(k) %}<td class="small muted" style="vertical-align:top">{% if m and m.available %}yes{% if m.population %} ({{ m.population }}){% endif %}{% else %}{{ (m.reason if m else 'not computed') }}{% endif %}</td>{% endfor %}</tr>
+      </tbody></table></div>
+    <p class="muted">* no coefficient in that method: ICRP reference value used. Hover an effective dose for how it was calculated. Methods can differ by up to 50 % (AAPM Report 246).</p>
+    {% if has_role(user, 'physicist') %}
+    <form method="post" action="/studies/{{ s.id }}/organ-method" class="filters"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Method for this study<select name="method">
+        <option value="" {{ 'selected' if not s.organ_dose_method }}>Default ({{ {'icrp-ref': 'ICRP ref.', 'turner2011': 'Turner 2011', 'duke': 'Duke XCAT'}[default_organ_method] }})</option>
+        {% for k in keys %}<option value="{{ k }}" {{ 'selected' if s.organ_dose_method == k }} {{ '' if (ms.get(k) and ms[k].available) else 'disabled' }}>{{ {'icrp-ref': 'ICRP reference phantoms (Lee 2011)', 'turner2011': 'Turner 2011', 'duke': 'Duke XCAT'}[k] }}</option>{% endfor %}
+      </select></label><button class="secondary">Use for this study</button></form>
+    {% endif %}
+  </details>
+  {% endif %}
+  <details class="small" style="margin-top:6px"><summary>How this was estimated</summary>
+    {% if not od.selected_method or od.selected_method == 'icrp-ref' %}<p>Organ dose per unit SSDE from Monte Carlo simulations of ICRP-89 reference adult phantoms (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3055697/" target="_blank" rel="noopener">Lee et al., Med Phys 2011</a>), multiplied by each series' SSDE so the patient's size is taken into account, then weighted with ICRP Publication 103 tissue weighting factors. Not a patient-specific Monte Carlo calculation.</p>
+    {% else %}<p>{{ od.source }}</p>{% endif %}
+    <ul>{% for n in od.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+  </details>
+  {% else %}<p class="muted small">Not estimated: the scan range isn't one the reference coefficients cover (head, chest, abdomen-pelvis), or a child's size is unknown.</p>{% endif %}
+  {% if s.size_overrides and s.size_original %}
+  <p class="small"><strong>Patient size corrected</strong> by {{ s.size_adjusted_by }} on {{ s.size_adjusted_at }}{% if s.size_adjust_reason %} ({{ s.size_adjust_reason }}){% endif %}. Automatic values: diameter {{ s.size_original.wed_cm|fmt if s.size_original.wed_cm else 'none' }} cm, SSDE max {{ s.size_original.ssde_max_mgy|fmt }} mGy, ICRP 103 E {{ s.size_original.effective_dose_icrp103_msv|fmt(2) }} mSv.</p>
+  {% endif %}
+  {% if has_role(user, 'physicist') %}
+  {% set o = s.size_overrides or {} %}
+  <details id="size-adjust" class="small" style="margin-top:8px" {{ 'open' if size_error }}><summary>Correct patient size</summary>
+    {% if size_error %}<p class="leap-bad">{{ size_error }}</p>{% endif %}
+    <p class="muted">Give the body size one way: water-equivalent diameter, effective diameter, or lateral and AP together (effective diameter = √(lateral × AP), AAPM Report 204). Head size is separate. SSDE (including any the scanner reported), organ doses and effective dose are recalculated; the automatic values are kept and the change is logged.</p>
+    <form method="post" action="/studies/{{ s.id }}/size">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="form-grid">
+      {% for k, label in size_fields.items() %}
+        <label>{{ label }}</label><input name="{{ k }}" type="number" step="any" value="{{ o[k] if k in o else '' }}" placeholder="{% if k == 'body_wed_cm' %}{{ (s.size_original.wed_cm if s.size_original else s.wed_cm)|fmt if (s.size_original.wed_cm if s.size_original else s.wed_cm) else 'not known' }}{% elif k == 'weight_kg' %}{{ s.patient_weight_kg|fmt if s.patient_weight_kg else 'not reported' }}{% elif k == 'age_years' %}{{ s.patient_age_years|fmt if s.patient_age_years is not none else 'not reported' }}{% elif k == 'height_cm' %}{{ (s.patient_height_m * 100)|round|int if s.patient_height_m else 'not reported' }}{% endif %}">
+      {% endfor %}
+        <label>Reason</label><input name="reason" value="{{ s.size_adjust_reason or '' }}" placeholder="e.g. measured on axial images in PACS">
+      </div>
+      <p><button name="action" value="apply">Recalculate</button>{% if s.size_overrides %} <button name="action" value="reset" class="secondary">Reset to automatic values</button>{% endif %}</p>
+    </form>
+    {% if skin_history %}<p class="muted">Recent corrections:</p><ul>{% for h in skin_history %}<li>{{ h.at }} {{ h.username }}: {{ 'reset' if h.action.endswith('reset') else 'corrected' }}{% set d = h.detail|fromjson %}{% if d %}, SSDE max {{ d.before.ssde_max_mgy|fmt }} → {{ d.after.ssde_max_mgy|fmt }} mGy{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% if s.modality == 'CT' and scan_json %}{% include "_scan_range.html" %}{% endif %}
+{% if documents is defined %}
+<div class="card">
+  <h2>Dose reports and letters</h2>
+  {% if documents %}<table><tbody>{% for d in documents %}<tr><td><a href="/documents/{{ d.id }}">{{ d.title }}</a></td><td>{{ d.audience }}</td><td>{{ d.status }}</td><td class="small muted">{{ d.created_by }} · {{ d.created_at }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="muted small">None yet.</p>{% endif %}
+  {% if has_role(user, 'physicist') %}<p><a class="btn" href="/studies/{{ s.id }}/documents/new">Create report or letter</a></p>{% endif %}
+</div>
+{% endif %}
+
+{% if events %}
+<div class="card">
+  {% if s.modality == 'CT' %}<h2>CTDIvol by series</h2>{% else %}<h2>Ka,r build-up through the procedure</h2>{% endif %}
+  <div class="chart-box"><canvas id="evchart"></canvas></div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Irradiation events</h2>
+  <div class="table-wrap"><table>
+  {% if s.modality == 'CT' %}
+    <thead><tr><th>#</th><th>Protocol</th><th>Region</th><th>Type</th><th class="num">kVp</th><th class="num">mA</th><th class="num">Length (mm)</th><th class="num">Pitch</th><th>Phantom</th><th class="num">CTDIvol (mGy)</th><th class="num">DLP (mGy·cm)</th><th class="num">SSDE (mGy)</th></tr></thead>
+    <tbody>{% for e in events %}<tr id="ev-{{ loop.index0 }}" class="{{ 'mon-row' if e.is_monitoring }}">
+      <td>{{ loop.index }}</td><td>{{ e.protocol or '—' }}{% if e.is_monitoring %} <span class="badge st-acknowledged" title="Bolus-tracking or contrast-monitoring scan: kept out of summed CTDIvol and per-series CTDIvol alerts">monitoring</span>{% endif %}</td><td>{{ e.target_region or '—' }}</td><td class="small">{{ e.ct_acquisition_type or '—' }}</td>
+      <td class="num">{{ e.kvp|fmt }}</td><td class="num">{{ e.tube_current_ma|fmt }}</td><td class="num">{{ e.scanning_length_mm|fmt }}</td><td class="num">{{ e.pitch|fmt }}</td>
+      <td>{{ e.phantom or '—' }}</td><td class="num">{{ e.ctdivol_mgy|fmt }}</td><td class="num">{{ e.dlp_mgycm|fmt }}</td><td class="num">{{ e.ssde_mgy|fmt }}{% if e.ssde_source == 'calculated' %} <span class="muted small" title="Calculated from patient diameter {{ e.wed_cm }} cm">calc</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  {% else %}
+    <thead><tr><th>#</th><th>Time</th><th>Type</th><th>Protocol</th><th>Plane</th><th class="num">kVp</th><th class="num">mA</th><th class="num">Pulse/s</th><th class="num">Duration (s)</th><th class="num">Primary°</th><th class="num">Secondary°</th><th class="num">KAP (Gy·cm²)</th><th class="num">Ka,r (mGy)</th></tr></thead>
+    <tbody>{% for e in events %}<tr id="ev-{{ loop.index0 }}">
+      <td>{{ loop.index }}</td><td>{{ e.datetime_started.strftime('%H:%M:%S') if e.datetime_started else '—' }}</td><td>{{ e.event_type or '—' }}</td><td>{{ e.protocol or '—' }}</td><td class="small">{{ e.acquisition_plane or '—' }}</td>
+      <td class="num">{{ e.kvp|fmt }}</td><td class="num">{{ e.tube_current_ma|fmt }}</td><td class="num">{{ e.pulse_rate|fmt }}</td><td class="num">{{ e.irradiation_duration_s|fmt }}</td>
+      <td class="num">{{ e.primary_angle_deg|fmt(2) }}</td><td class="num">{{ e.secondary_angle_deg|fmt(2) }}</td><td class="num">{{ e.dap_gycm2|fmt }}</td><td class="num">{{ (e.rp_dose_gy * 1000) | fmt if e.rp_dose_gy is not none else '–' }}</td>
+    </tr>{% endfor %}</tbody>
+  {% endif %}
+  </table></div>
+</div>
+
+<details class="card"><summary>Source reports ({{ sources|length }})</summary>
+{% if has_role(user, 'physicist') %}<p class="small"><a href="/studies/{{ s.id }}/report">Report contents: everything the scanner sent</a>{% if s.extras %} · {{ s.extras|length }} extra study items kept{% endif %}</p>{% endif %}
+  <table><thead><tr><th>Received</th><th>Source</th><th>Status</th><th>Detail</th></tr></thead><tbody>
+  {% for r in sources %}<tr><td>{{ r.received_at }}</td><td>{{ r.source }}</td><td>{{ r.status }}</td><td class="small">{{ r.detail }}</td></tr>{% endfor %}
+  </tbody></table>
+</details>
+
+{% if skin_map %}
+<script src="/static/skinmap.js"></script>
+<script>dtSkinMap('skinmap', 'skinlegend', 'skintip', {{ skin_json|tojson }});</script>
+{% endif %}
+{% if events %}
+<script>
+(function () {
+  const d = {{ chart|tojson }};
+  const c = dtColors();
+  const toEvent = (e, els) => { if (!els.length) return; const tr = document.getElementById('ev-' + els[0].index); if (!tr) return;
+    document.querySelectorAll('tr.ev-hit').forEach(x => x.classList.remove('ev-hit')); tr.classList.add('ev-hit'); tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  const evTip = { tooltip: { callbacks: { footer: () => 'Click to jump to this event in the table' } } };
+  {% if s.modality == 'CT' %}
+  dtChart('evchart', { type: 'bar', data: { labels: d.labels, datasets: [Object.assign({ label: 'CTDIvol (mGy)', data: d.ctdi }, dtBar(c.s1))] },
+    options: { onClick: toEvent, plugins: Object.assign({ legend: { display: false } }, evTip), scales: { x: { grid: { display: false }, title: { display: true, text: 'Irradiation event (series protocol)' } }, y: { beginAtZero: true, title: { display: true, text: 'CTDIvol (mGy)' } } } } });
+  {% else %}
+  dtChart('evchart', { type: 'line', data: { labels: d.labels, datasets: [
+      { label: 'Cumulative Ka,r (Gy)', data: d.cum, borderColor: c.s2, backgroundColor: c.s2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, stepped: true, fill: false } ] },
+    options: { onClick: toEvent, plugins: Object.assign({ legend: { display: false } }, evTip), scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 }, title: { display: true, text: 'Irradiation event start time (hh:mm:ss)' } }, y: { beginAtZero: true, title: { display: true, text: 'Cumulative Ka,r (Gy)' } } } } });
+  {% endif %}
+})();
+</script>
+{% endif %}
+{% endblock %}

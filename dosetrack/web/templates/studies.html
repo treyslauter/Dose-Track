@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import study_table %}
+{% block title %}Studies{% endblock %}
+{% block content %}
+<h1>Studies <span class="muted small">{{ total }} matching</span></h1>
+<form class="filters" method="get">
+  <label>Search<input name="q" value="{{ f.q }}" placeholder="Patient ID, name, accession, description"></label>
+  <label>Modality<select name="modality"><option value="">All</option>{% for m, l in [('XA','Fluoro / IR'),('CT','CT'),('DX','Radiography')] %}<option value="{{ m }}" {{ 'selected' if f.modality == m }}>{{ l }}</option>{% endfor %}</select></label>
+  <label>Device<select name="device"><option value="">All</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if f.device == d.id|string }}>{{ d.label }}</option>{% endfor %}</select></label>
+  <label>Standard protocol<select name="protocol"><option value="">All</option>{% for sp in stds %}<option value="{{ sp.id }}" {{ 'selected' if f.protocol == sp.id|string }}>{{ sp.modality }} · {{ sp.name }}</option>{% endfor %}</select></label>
+  <label>From<input type="date" name="date_from" value="{{ f.date_from }}"></label>
+  <label>To<input type="date" name="date_to" value="{{ f.date_to }}"></label>
+  <label><span>&nbsp;</span><span><input type="checkbox" name="alerted" value="1" {{ 'checked' if f.alerted }}> With alerts only</span></label>
+  <button type="submit">Filter</button>
+  <a class="btn secondary" href="/studies?{{ qs }}{{ '&' if qs }}format=csv">Export CSV</a>
+</form>
+<div class="card">{{ study_table(rows) }}
+  <div class="pager">
+    {% if page > 1 %}<a class="btn secondary" href="?{{ qs|replace('page=' ~ page, '') }}&page={{ page - 1 }}">← Previous</a>{% endif %}
+    <span class="muted">Page {{ page }} of {{ ((total + per - 1) // per) or 1 }}</span>
+    {% if page * per < total %}<a class="btn secondary" href="?{{ qs|replace('page=' ~ page, '') }}&page={{ page + 1 }}">Next →</a>{% endif %}
+  </div>
+</div>
+{% endblock %}

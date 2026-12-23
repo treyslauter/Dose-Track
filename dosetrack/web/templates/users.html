@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>{{ 'Users' if has_role(user, 'admin') else 'Your account' }}</h1>
+{% if new_key %}<div class="flash">New API key for <strong>{{ key_for }}</strong> (shown once, store it safely):<br><code>{{ new_key }}</code><br><span class="small">Use it as <code>Authorization: Bearer &lt;key&gt;</code> against <a href="/api/docs">/api/v1</a>.</span></div>{% endif %}
+<div class="card"><table>
+  <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Sign-in</th><th>Last sign-in</th><th>Active</th><th>Access ends</th><th>API key</th>{% if has_role(user, 'admin') %}<th>Admin</th>{% endif %}</tr></thead>
+  <tbody>{% for u in rows %}<tr>
+    <td>{{ u.username }}</td><td>{{ u.full_name or '' }}</td><td>{{ u.role }}</td><td>{{ 'hospital directory' if u.auth_source == 'ldap' else 'local' }}</td><td class="small">{{ u.last_login or '—' }}{% if u.locked_until %} <span class="badge sev-critical">locked</span>{% endif %}</td><td>{{ 'yes' if u.active else 'no' }}</td>
+    <td class="small">{% if has_role(user, 'admin') %}<form method="post" action="/users/{{ u.id }}" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="date" name="expires" value="{{ u.access_expires.strftime('%Y-%m-%d') if u.access_expires else '' }}" aria-label="Access ends"><button name="action" value="expires" class="secondary">Set</button></form>{% else %}{{ u.access_expires.strftime('%Y-%m-%d') if u.access_expires else '—' }}{% endif %}{% if u.role == 'consultant' and not u.access_expires %}<br><span class="sev-text-warning">consultant with no end date</span>{% endif %}</td>
+    <td><form method="post" action="/users/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="apikey" class="secondary">{{ 'Regenerate' if u.api_key_hash else 'Create' }}</button></form></td>
+    {% if has_role(user, 'admin') %}<td><form method="post" action="/users/{{ u.id }}" style="display:flex;gap:4px"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if u.auth_source == 'ldap' %}<span class="muted small">role comes from AD group</span>{% else %}<select name="role">{% for r in roles %}<option {{ 'selected' if u.role == r }}>{{ r }}</option>{% endfor %}</select>
+      <button name="action" value="role" class="secondary">Set role</button>{% endif %}
+      {% if u.id != user.id %}<button name="action" value="toggle" class="secondary">{{ 'Disable' if u.active else 'Enable' }}</button>{% endif %}</form></td>{% endif %}
+  </tr>{% endfor %}</tbody>
+</table></div>
+{% if has_role(user, 'admin') %}
+<form method="post" action="/users" class="card">
+  <h2>Add user</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <label>Username</label><input name="username" required>
+    <label>Full name</label><input name="full_name">
+    <label>Password (10+ characters)</label><input name="password" type="password" minlength="10" required>
+    <label>Role</label><select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select>
+  </div>
+  <p class="small muted">Use this for a break-glass administrator or when directory sign-on is off. Hospital staff should sign in with their directory account, and their role comes from their AD group.<br>viewer: read only · technologist: home page for their scanners, records reasons for alerts, prior-dose check · physicist: manage alerts, rules, devices, uploads · consultant: an outside consulting physicist; physicist rights over the hospital VPN only, audited, give an end date · admin: everything including users.</p>
+  <button type="submit">Create user</button>
+</form>
+{% endif %}
+{% endblock %}

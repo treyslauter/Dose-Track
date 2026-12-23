@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ t.name or 'New template' }}{% endblock %}
+{% block content %}
+<h1>{{ t.name or 'New template' }}</h1>
+{% if error %}<div class="card"><p class="leap-bad">{{ error }}</p></div>{% endif %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <label>Name</label><input name="name" value="{{ t.name or '' }}" required>
+    <label>For</label><select name="audience">{% for k in ['patient','physician','physicist'] %}<option value="{{ k }}" {{ 'selected' if t.audience == k }}>{{ k }}</option>{% endfor %}</select>
+    <label>Description</label><input name="description" value="{{ t.description or '' }}">
+    <label>Active</label><span><input type="checkbox" name="active" value="1" {{ 'checked' if t.active }}></span>
+  </div>
+  <label class="small muted" style="display:block;margin-top:10px">Body: HTML for layout plus <code>{{ '{{ placeholders }}' }}</code> and <code>{{ '{% if %}' }}</code> blocks (Jinja, sandboxed). Scripts and event handlers are refused.</label>
+  <textarea name="body" rows="22" style="font-family:ui-monospace,monospace;font-size:12.5px">{{ t.body }}</textarea>
+  <p><button type="submit">Save</button> <a class="btn secondary" href="/letters/templates">Cancel</a></p>
+  <details class="small"><summary>Available placeholders</summary><table>{% for k, v in fields %}<tr><td><code>{{ k }}</code></td><td>{{ v }}</td></tr>{% endfor %}</table></details>
+</form>
+{% if preview %}<h2>Preview (highest skin dose study on file)</h2><div class="doc-paper">{{ preview|safe }}</div>{% endif %}
+{% endblock %}

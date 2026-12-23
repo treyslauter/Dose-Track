@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Letter templates{% endblock %}
+{% block content %}
+<h1>Letter and report templates</h1>
+{% if msg %}<p class="flash">{{ msg }}</p>{% endif %}
+<p class="muted">The defaults are a starting point. Have radiology, physics and risk management review the wording against local policy before patient use.</p>
+<div class="card"><table><thead><tr><th>Name</th><th>For</th><th>Description</th><th>Active</th><th>Last edited</th></tr></thead><tbody>
+{% for t in tpls %}<tr><td>{% if has_role(user, 'physicist') %}<a href="/letters/templates/{{ t.id }}">{{ t.name }}</a>{% else %}{{ t.name }}{% endif %}</td><td>{{ t.audience }}</td><td class="small">{{ t.description or '' }}</td><td>{{ 'yes' if t.active else 'no' }}</td><td class="small muted">{{ t.updated_by or 'default' }} {{ t.updated_at }}</td></tr>{% endfor %}
+</tbody></table>
+{% if has_role(user, 'physicist') %}<p><a class="btn" href="/letters/templates/new">New template</a></p>{% endif %}</div>
+{% endblock %}

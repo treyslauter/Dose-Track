@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "_widgets.html" import body %}
+{% block title %}{{ cur.name }}{% endblock %}
+{% block content %}
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+
+<nav class="dash-tabs" aria-label="Dashboards">
+  {% for d in mine %}<a href="/?d={{ d.id }}" class="{{ 'on' if d.id == cur.id }}">{{ d.name }}{% if d.shared %} <span class="muted small">· shared</span>{% endif %}</a>{% endfor %}
+  {% if cur.user_id != user.id %}<a class="on" href="/?d={{ cur.id }}">{{ cur.name }} <span class="muted small">({% if cur.role_default %}default for {{ cur.role_default }}{% else %}shared by {{ cur.user.username if cur.user else '?' }}{% endif %})</span></a>{% endif %}
+  <details class="dash-menu">
+    <summary class="btn secondary">+ New dashboard</summary>
+    <div class="card pop">
+      <form method="post" action="/dashboards/new" class="stack-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Start from
+          <select name="source">
+            <optgroup label="Presets">{% for k, l in presets %}<option value="preset:{{ k }}">{{ l }}</option>{% endfor %}</optgroup>
+            <option value="role">Default for my role ({{ user.role }})</option>
+            {% if shared %}<optgroup label="Shared by colleagues">{% for s in shared %}<option value="copy:{{ s.id }}">{{ s.name }} ({{ s.user.username if s.user else '?' }})</option>{% endfor %}</optgroup>{% endif %}
+          </select></label>
+        <label>Name <input name="name" placeholder="e.g. CT dose, Cath lab" maxlength="60"></label>
+        <button>Create</button>
+      </form>
+      <form method="post" action="/dashboards/import" enctype="multipart/form-data" class="stack-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Or import a dashboard file (.json) exported from any DoseTrack site
+          <input type="file" name="file" accept="application/json,.json" required></label>
+        <button class="secondary">Import</button>
+      </form>
+    </div>
+  </details>
+</nav>
+
+<div class="dash-head">
+  <h1>{{ cur.name }}</h1>
+  <form method="get" action="/" class="inline-form">
+    <input type="hidden" name="d" value="{{ cur.id }}">
+    <label class="small muted" for="days">Period</label>
+    <select id="days" name="days" class="autosubmit">
+      {% for n in day_choices %}<option value="{{ n }}" {{ 'selected' if n == days }}>{{ 'Last 24 h' if n == 1 else 'Last %d days'|format(n) }}</option>{% endfor %}
+    </select>
+    <noscript><button>Show</button></noscript>
+  </form>
+  <span class="spacer"></span>
+  {% if editable and not edit %}<a class="btn" href="/?d={{ cur.id }}&edit=1">Customize</a>{% endif %}
+  {% if not editable %}
+    <form method="post" action="/dashboards/new"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="copy:{{ cur.id }}"><button>Copy to my dashboards</button></form>
+  {% endif %}
+  <a class="btn secondary" href="/dashboards/{{ cur.id }}/export">Export</a>
+  {% if editable %}
+  <details class="dash-menu right">
+    <summary class="btn secondary">More</summary>
+    <div class="card pop">
+      <form method="post" action="/dashboards/{{ cur.id }}/action" class="stack-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Rename <input name="name" value="{{ cur.name }}" maxlength="60"></label>
+        <button name="action" value="rename" class="secondary">Rename</button>
+      </form>
+      <form method="post" action="/dashboards/{{ cur.id }}/action" class="btn-col">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button name="action" value="left" class="secondary">Move tab left</button>
+        <button name="action" value="right" class="secondary">Move tab right</button>
+        <button name="action" value="{{ 'unshare' if cur.shared else 'share' }}" class="secondary">{{ 'Stop sharing' if cur.shared else 'Share with colleagues (view and copy)' }}</button>
+        <button name="action" value="reset" class="secondary" data-confirm="Replace this dashboard with the default for your role?">Reset to role default</button>
+        <button name="action" value="delete" class="danger" data-confirm="Delete this dashboard?">Delete dashboard</button>
+      </form>
+      {% if has_role(user, 'physicist') %}
+      <form method="post" action="/dashboards/{{ cur.id }}/action" class="stack-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Make this the starting dashboard for new
+          <select name="role">{% for r in roles %}<option value="{{ r }}">{{ r }}{% if role_defaults[r] %} (replaces “{{ role_defaults[r].name }}”){% endif %}</option>{% endfor %}</select></label>
+        <div class="row"><button name="action" value="make_default" class="secondary">Set role default</button>
+          <button name="action" value="clear_default" class="secondary">Use built-in preset</button></div>
+        <p class="small muted">Current role defaults: {% for r in roles %}{{ r }}: {{ role_defaults[r].name if role_defaults[r] else 'built-in' }}{{ ', ' if not loop.last }}{% endfor %}.</p>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+</div>
+
+{% if edit %}
+<div class="card edit-bar" id="editbar">
+  <strong>Customizing</strong>
+  <button type="button" id="add-widget">+ Add widget</button>
+  <label class="small">Name <input id="dash-name" maxlength="60"></label>
+  <label class="small">Default period <select id="dash-days">{% for n in day_choices %}<option value="{{ n }}">{{ 'Last 24 h' if n == 1 else 'Last %d days'|format(n) }}</option>{% endfor %}</select></label>
+  <button type="button" class="secondary" id="dash-devices-btn">Scanners: <span id="dash-devices-label">all</span></button>
+  <span class="spacer"></span>
+  <a class="btn secondary" href="/?d={{ cur.id }}">Cancel</a>
+  <form method="post" action="/dashboards/{{ cur.id }}/save" id="save-form" class="inline-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="layout" id="layout-input">
+    <button>Save dashboard</button>
+  </form>
+  <p class="small muted full">Drag a widget by its title bar to move it, or use the arrows. Widget filters left on “dashboard” follow the scanners and period here.</p>
+</div>
+{% endif %}
+
+<div class="dash-grid{{ ' editing' if edit }}" id="dash-grid" data-dash="{{ cur.id }}">
+{% for w in widgets %}
+  <section class="card widget w{{ w.w }}{{ ' kpi' if w.type == 'kpi' }}" data-id="{{ w.id }}">
+    <header class="wh"><h2>{{ w.title or (w.result.data.label if w.type == 'kpi' and w.result.ok else w.result.data.title if w.type == 'custom' and w.result.ok else w.meta.label) }}</h2>
+      {% if w.result.ok and w.result.data.sub %}<div class="muted small">{{ w.result.data.sub }}</div>{% endif %}</header>
+    <div class="wb">{{ body(w) }}</div>
+  </section>
+{% else %}
+  <div class="card empty">
+    <h2>This dashboard is empty</h2>
+    <p class="muted">Add widgets for the things you want front and centre: CT trends, skin-dose follow-ups, your scanners' exams.</p>
+    {% if editable and not edit %}<a class="btn" href="/?d={{ cur.id }}&edit=1">Customize</a>{% endif %}
+  </div>
+{% endfor %}
+</div>
+
+<dialog id="dlg" class="dlg"><form method="dialog" id="dlg-form"><div id="dlg-body"></div>
+  <div class="row end"><button value="cancel" class="secondary" formnovalidate>Cancel</button><button value="ok" id="dlg-ok">Done</button></div></form></dialog>
+
+<script type="application/json" id="dash-layout">{{ layout|tojson }}</script>
+<script type="application/json" id="dash-opts">{{ opts|tojson }}</script>
+<script src="/static/dashboard.js"></script>
+{% endblock %}

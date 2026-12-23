@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mod %}
+{% block title %}Dose screen review{% endblock %}
+{% block content %}
+<p class="small"><a href="/screens?status=open">Dose screens</a> ›</p>
+<h1>{{ mod(scr.modality) }} Dose screen <span class="muted small">{{ label }}</span>
+<span class="badge {{ {'needs_template': 'sev-critical', 'needs_review': 'sev-warning', 'read': 'sev-notice', 'confirmed': 'st-resolved'}.get(scr.status, '') }}">{{ labels.get(scr.status, scr.status) }}</span></h1>
+<p class="muted">{{ (scr.header or {}).get('StudyDescription', '') }} · {{ (scr.header or {}).get('StudyDate', '') }}{% if study %} · <a href="/studies/{{ study.id }}">exam record</a>{% endif %}{% if scr.reviewed_by %} · {{ scr.status }} by {{ scr.reviewed_by }} {{ scr.reviewed_at.strftime('%Y-%m-%d %H:%M') if scr.reviewed_at }}{% endif %}</p>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+{% if scr.problems %}<div class="flash warn">{{ scr.problems|join('; ') }}</div>{% endif %}
+<div class="screen-editor">
+  <div class="screen-wrap" id="screen-wrap">
+    {% if scr.image_path %}<img id="screen-img" src="/screens/{{ scr.id }}/image" alt="Dose screen image" draggable="false"><div id="boxes" data-readonly="1"></div>
+    {% else %}<p class="muted card">The picture is no longer kept ({{ 'deleted after confirmation' if scr.status == 'confirmed' else 'deleted' }}). The values below are what was stored.</p>{% endif %}
+  </div>
+  <div class="screen-side card">
+    {% if scr.status == 'needs_template' or not tpl %}<p>This layout has no template yet.</p>{% if scr.image_path %}<a class="btn" href="/screens/{{ scr.id }}/template">Draw template</a>{% endif %}
+    {% else %}
+    <form method="post" action="/screens/{{ scr.id }}/confirm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% if nxt %}<input type="hidden" name="next_id" value="{{ nxt }}">{% endif %}
+    <h3>Values</h3>
+    <p class="small muted">Compare each value with the picture. Edit if the OCR misread it (columns: one number per row, separated by spaces). Stored units are shown.</p>
+    <table class="small"><thead><tr><th>Value</th><th>OCR read</th><th>Stored value</th></tr></thead><tbody>
+    {% for r in scr.readings or [] %}<tr class="{{ '' if r.ok else 'row-warn' }}">
+      <td>{{ r.label }}<br><span class="muted">{{ r.unit }} on screen</span></td>
+      <td><code>{{ r.text or '—' }}</code>{% if r.conf is not none %}<br><span class="muted">conf {{ r.conf|round|int }}</span>{% endif %}{% if r.msg %}<br><span class="sev-text-warning">{{ r.msg }}</span>{% endif %}</td>
+      <td><input name="val_{{ r.field }}" value="{{ r['values']|join(' ') }}" aria-label="{{ r.label }} in {{ r.store }}" {{ 'disabled' if scr.status in ('confirmed', 'rejected') }} style="width:12em"> <span class="muted">{{ r.store }}</span></td></tr>{% endfor %}
+    {% if scr.status not in ('confirmed', 'rejected') %}{% for k, f in extra_fields %}<tr><td>{{ f.label }}<br><span class="muted">not on template</span></td><td>—</td><td><input name="val_{{ k }}" value="" placeholder="optional" aria-label="{{ f.label }} in {{ f.store }}" style="width:12em"> <span class="muted">{{ f.store }}</span></td></tr>{% endfor %}{% endif %}
+    </tbody></table>
+    {% if scr.status not in ('confirmed', 'rejected') %}<div class="btns"><button>Confirm values{{ ' and open next' if nxt }}</button></div>{% endif %}
+    </form>
+    {% if scr.status not in ('confirmed', 'rejected') %}
+    <div class="btns small">
+    <form method="post" action="/screens/{{ scr.id }}/reread" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary sm">Read again</button></form>
+    {% if scr.image_path %}<a class="btn secondary sm" href="/screens/{{ scr.id }}/template">Edit template</a>{% endif %}
+    <form method="post" action="/screens/{{ scr.id }}/reject" style="display:inline" onsubmit="return window.confirm('Reject this screen? Its picture is deleted and no values are stored from it.')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="why" value="not a dose screen"><button class="secondary sm">Not a dose screen</button></form>
+    </div>{% endif %}
+    {% endif %}
+  </div>
+</div>
+<script id="field-spec" type="application/json">{{ fields|tojson }}</script>
+<script id="tpl-regions" type="application/json">{{ regions|tojson }}</script>
+<script id="screen-readings" type="application/json">{{ (scr.readings or [])|tojson }}</script>
+<script src="/static/screens.js"></script>
+{% endblock %}

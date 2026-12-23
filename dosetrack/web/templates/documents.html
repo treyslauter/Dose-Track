@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Dose reports and letters{% endblock %}
+{% block content %}
+<h1>Dose reports and letters</h1>
+<p class="muted">Generated from a study or an alert ("Create report or letter"). Drafts can be annotated, then finalised and marked as sent. Every view, print and change is audited.</p>
+<form class="filters" method="get">
+  <select name="status"><option value="">All</option>{% for k in ['draft','final','sent'] %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ k|capitalize }}</option>{% endfor %}</select>
+  <button type="submit" class="secondary">Filter</button>
+  <span class="spacer"></span>
+  <a class="btn secondary" href="/letters/templates">Templates ({{ tpls|length }})</a>
+</form>
+<div class="card"><div class="table-wrap"><table>
+<thead><tr><th>Created</th><th>Document</th><th>Patient</th><th>For</th><th>Status</th><th>By</th></tr></thead>
+<tbody>
+{% for d in rows %}<tr>
+  <td class="small">{{ d.created_at }}</td><td><a href="/documents/{{ d.id }}">{{ d.title }}</a></td>
+  <td><a href="/patients/{{ d.patient.id }}">{{ d.patient.name or d.patient.patient_id }}</a></td>
+  <td>{{ d.audience }}</td><td>{{ d.status }}</td><td class="small">{{ d.created_by }}</td>
+</tr>{% else %}<tr><td colspan="6" class="muted">No documents yet. Open a high-dose alert or study and choose "Create report or letter".</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

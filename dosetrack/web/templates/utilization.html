@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Utilization{% endblock %}
+{% block content %}
+{% set ramp = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'] %}
+<h1>Utilization</h1>
+<div class="card">
+  <form class="filters" method="get">
+    <select name="modality" aria-label="Modality"><option value="CT" {{ 'selected' if modality == 'CT' }}>CT</option><option value="XA" {{ 'selected' if modality == 'XA' }}>Fluoroscopy / IR</option></select>
+    <select name="device" aria-label="Scanner"><option value="">All rooms</option>{% for d in devices %}<option value="{{ d.id }}" {{ 'selected' if device == d.id|string }}>{{ d.label }}</option>{% endfor %}</select>
+    <input type="date" name="date_from" value="{{ d1 }}"> – <input type="date" name="date_to" value="{{ d2 }}">
+    <button type="submit" class="secondary">Show</button>
+  </form>
+  <p class="small muted">From the dose-report timestamps: {{ rep.n }} exams over {{ rep.days }} days. Table time is first to last irradiation event plus a turnover allowance (10 min CT); utilization is table time ÷ {{ open_hours }} staffed hours a day (DOSETRACK_UTILIZATION_OPEN_HOURS). RIS begin/end times would be more exact.</p>
+</div>
+<div class="grid g4">
+  <div class="card tile"><div class="label">Exams</div><div class="value">{{ rep.n }}</div><div class="sub">median {{ rep.median_per_day|fmt }} a day</div></div>
+  <div class="card tile"><div class="label">Busiest hour</div><div class="value">{% if rep.peak and rep.peak[2] %}{{ rep.peak[0] }} {{ '%02d'|format(rep.peak[1]) }}:00{% else %}—{% endif %}</div><div class="sub">{% if rep.peak %}{{ '%.1f'|format(rep.peak[2]) }} exams a week in that hour{% endif %}</div></div>
+  <div class="card tile"><div class="label">Rooms</div><div class="value">{{ rep.devices|length }}</div></div>
+  <div class="card tile"><div class="label">Operator recorded</div><div class="value">{{ '%.0f'|format(rep.operator_coverage) ~ ' %' if rep.operator_coverage is not none else '—' }}</div><div class="sub">of exams name a technologist</div></div>
+</div>
+<div class="card">
+  <h2>When exams happen <span class="muted small">average exams per week in each hour</span></h2>
+  <div class="table-wrap"><table class="heat" aria-label="Exams per week by weekday and hour">
+    <thead><tr><th></th>{% for h in range(24) %}<th class="num small">{{ '%02d'|format(h) }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rep.heat %}<tr><th>{{ rep.weekdays[loop.index0] }}</th>{% for v in row %}{% set i = ((v / hmax) * 6)|round|int %}
+      <td class="num small" title="{{ '%02d'|format(loop.index0) }}:00 · {{ '%.1f'|format(v) }} exams/week" style="{% if v > 0 %}background:{{ ramp[i] }};color:{{ '#fff' if i >= 4 else '#14213d' }}{% endif %}">{{ '%.1f'|format(v) if v >= 0.05 else '' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small muted">Darker = busier. Use it to place maintenance, QC and staffing where the load is.</p>
+</div>
+<div class="card">
+  <h2>Exams per day</h2>
+  <div class="chart-box"><canvas id="util-trend" role="img" aria-label="Exams per day"></canvas></div>
+</div>
+<div class="grid g2">
+<div class="card">
+  <h2>By room</h2>
+  <table><thead><tr><th>Room</th><th class="num">Exams</th><th class="num">Per day</th><th class="num">Days used</th><th class="num">Minutes per exam</th><th class="num">Utilization</th></tr></thead>
+  <tbody>{% for d in rep.devices %}<tr><td>{{ d.name }}</td><td class="num">{{ d.n }}</td><td class="num">{{ '%.1f'|format(d.per_day) }}</td><td class="num">{{ d.active_days }}</td><td class="num">{{ d.minutes_per_exam|fmt }}</td><td class="num">{{ '%.1f'|format(d.utilization) ~ ' %' if d.utilization is not none else '—' }}</td></tr>{% else %}<tr><td colspan="6" class="muted">No exams.</td></tr>{% endfor %}</tbody></table>
+</div>
+<div class="card">
+  <h2>By shift</h2>
+  <table><thead><tr><th>Shift</th><th class="num">Exams</th><th class="num">Per shift</th><th class="num">Technologists seen</th><th class="num">Techs per shift</th><th class="num">Exams per tech-shift</th></tr></thead>
+  <tbody>{% for s in rep.shifts %}<tr><td>{{ s.name }}</td><td class="num">{{ s.n }}</td><td class="num">{{ '%.1f'|format(s.per_shift) }}</td><td class="num">{{ s.operators }}</td><td class="num">{{ '%.1f'|format(s.ops_per_shift) if s.ops_per_shift else '—' }}</td><td class="num">{{ '%.1f'|format(s.exams_per_op_shift) if s.exams_per_op_shift else '—' }}</td></tr>{% endfor %}</tbody></table>
+  <p class="small muted">Technologists are counted from the operator name in the dose report; scanners that leave it blank make these numbers low.</p>
+</div>
+</div>
+<script>
+(function () {
+  const d = {{ rep.trend|tojson }};
+  const c = dtColors();
+  dtChart('util-trend', { type: 'bar', data: { labels: d.labels, datasets: [Object.assign({ label: 'Exams', data: d.values }, dtBar(c.s1), { maxBarThickness: 10 })] },
+    options: { onClick: (e, els) => { if (!els.length) return; const day = d.dates[els[0].index]; location.href = '/studies?' + new URLSearchParams({ modality: {{ modality|tojson }}, device: {{ device|tojson }}, date_from: day, date_to: day }); },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { footer: () => 'Click to list these exams' } } }, scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 12 }, title: { display: true, text: 'Date' } }, y: { beginAtZero: true, title: { display: true, text: 'Exams per day (count)' } } } } });
+})();
+</script>
+{% endblock %}
